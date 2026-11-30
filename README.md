@@ -150,6 +150,12 @@ meses, aceleração contra 12 meses, fração de pregões com volume acima do do
 CSV em `raw/social/` (trends.google.com > Explorar > baixar CSV, com o ticker ou nome como termo). Comentários de redes
 sociais e reclamações não entram nesta versão, que não usa APIs.
 
+## Como abrir
+
+Online, depois de ligar o GitHub Pages (Settings > Pages > Deploy from a branch > main / root): https://romatalon.github.io/comparador-xp-asset/
+No computador: baixe o repositório, rode `python -m http.server` dentro de `web/` e abra http://localhost:8000.
+Abrir o `index.html` direto do disco não funciona, porque o navegador bloqueia a leitura dos arquivos de `data/`.
+
 ## Como atualizar
 
 ```bash
