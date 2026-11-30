@@ -9,8 +9,9 @@
     if (saved.prevMode) state.prevMode = saved.prevMode;
     if (saved.per && saved.per.de) state.per = saved.per;
     if (Array.isArray(saved.fsel)) state.fsel = saved.fsel.slice(0, 60);
+    if (saved.benchSel && typeof saved.benchSel === 'object') state.benchSel = saved.benchSel;
   } catch (e) { /* sem armazenamento */ }
-  function savePrefs() { try { localStorage.setItem('xpa-prefs', JSON.stringify({ shareAdm: state.shareAdm, sharePerf: state.sharePerf, cmp: state.cmp, prevMode: state.prevMode, per: state.per, fsel: state.fsel })); } catch (e) { } }
+  function savePrefs() { try { localStorage.setItem('xpa-prefs', JSON.stringify({ shareAdm: state.shareAdm, sharePerf: state.sharePerf, cmp: state.cmp, prevMode: state.prevMode, per: state.per, fsel: state.fsel, benchSel: state.benchSel })); } catch (e) { } }
 
   var CATS = ['Renda fixa', 'Multimercado', 'Ações', 'Previdência', 'ETFs', 'FIIs', 'Cambial', 'Ações (FGTS)', 'Outros'];
   var MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -134,6 +135,7 @@
       perBar(r.idx0, h);
       document.getElementById('asof').textContent = idx.fundos.length + ' produtos da XP Asset · dados até ' + dbr(idx.ultima_data) + ' · gerado em ' + idx.gerado_em.replace(/(\d{4})-(\d\d)-(\d\d)/, '$3/$2/$1');
       if (h.indexOf('fundo-') === 0) { setNav('fundos'); return renderFund(h.slice(6)); }
+      if (h.indexOf('embate-') === 0) { setNav('conclusoes'); var pr = h.slice(7).split('-'); return renderEmbate(r.idx0, pr[0], pr[1]); }
       setNav(h);
       if (h === 'fundos') return renderList(idx);
       if (h === 'comparar') return renderCompare(r.idx0);
@@ -225,7 +227,7 @@
   function perBar(idx, h) {
     var el = document.getElementById('perbar');
     if (!el) { el = document.createElement('div'); el.id = 'perbar'; el.className = 'controls'; var b = document.getElementById('prevbar'); b.parentNode.insertBefore(el, b.nextSibling); }
-    if (h.indexOf('fundo-') === 0 || h === 'comparar' || h === 'metodologia') { el.style.display = 'none'; return; }
+    if (h.indexOf('fundo-') === 0 || h.indexOf('embate-') === 0 || h === 'comparar' || h === 'metodologia') { el.style.display = 'none'; return; }
     el.style.display = '';
     var fim = idx.ultima_data.slice(0, 7), ms = [], m = '2019-01';
     while (m <= fim) { ms.push(m); m = addM(m, 1); }
@@ -494,8 +496,8 @@
   // ------------------------------------------------------------ página do fundo
   function renderFund(id) {
     app.innerHTML = '<p class="muted">Carregando o fundo…</p>';
-    Promise.all([loadFund(id), loadDesc()]).then(function (rr) {
-      var f = rr[0], s = f.s, r = rev12(f), D = rr[1][id] || {};
+    Promise.all([loadFund(id), loadDesc(), loadBench().catch(function () { return null; })]).then(function (rr) {
+      var B = rr[2], f = comBench(rr[0], (state.benchSel || {})[id], B), s = f.s, r = rev12(f), D = rr[1][id] || {};
       var periods = [['12', '1 ano'], ['24', '2 anos'], ['36', '3 anos'], ['60', '5 anos'], ['all', 'Tudo']];
       var badges = '<span class="badge acc">' + esc(f.cat) + '</span><span class="badge">' + esc(f.sub) + '</span>' + (f.prev ? '<span class="badge">Previdência</span>' : '') + (f.ticker ? '<span class="badge">' + esc(f.ticker) + '</span>' : '') + (f.publico ? '<span class="badge">' + esc(f.publico) + '</span>' : '') + '<span class="badge">' + esc(f.gestor) + '</span>';
       var html = '<section class="card"><div class="head"><div><p class="small"><a href="#fundos">← Fundos</a></p><h2>' + esc(fundName(f)) + '</h2><p class="small muted">' + esc(f.nome) + ' · CNPJ ' + esc(f.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')) + '</p>' + (f.cart ? '<p class="small"><a href="#carteira-' + f.id + '">Ver a carteira ativo a ativo →</a></p>' : '') + '</div>' +
@@ -509,7 +511,7 @@
         kpi('Captação líquida 12m', '<span class="' + tone(f.captacao_12m) + '">' + brl(f.captacao_12m) + '</span>', f.cotistas ? num(f.cotistas) + ' cotistas' + (f.prev ? ' (em previdência o cotista é a seguradora)' : '') : '—') +
         '</div>';
       html += '<section class="card"><div class="head"><div><h3>Linha do tempo: cota contra benchmark e CDI</h3><p>Base 100 no início do período escolhido. Arraste a barra de baixo para dar zoom. Cota ' + esc(f.fonte_cota) + '. Benchmark: ' + esc(f.bench_nome) + ' (' + esc(f.bench_fonte) + ').</p></div>' +
-        '<div class="chips" role="group" aria-label="Período">' + periods.map(function (p) { return '<button class="chip" data-p="' + p[0] + '" aria-pressed="' + (state.period === p[0]) + '">' + p[1] + '</button>'; }).join('') + '</div></div><div class="chart tall" id="ch-main"></div></section>';
+        '<div class="controls" style="margin:0">' + (B ? benchSelect(rr[0], B) : '') + '<div class="chips" role="group" aria-label="Período">' + periods.map(function (p) { return '<button class="chip" data-p="' + p[0] + '" aria-pressed="' + (state.period === p[0]) + '">' + p[1] + '</button>'; }).join('') + '</div></div></div><div class="chart tall" id="ch-main"></div></section>';
       html += '<section class="card"><div class="head"><div><h3>Retorno por janela</h3></div></div><div class="scroll"><table><thead><tr><th></th>' + ['1m', '3m', '6m', 'ytd', '12m', '24m', '36m', '60m', 'total'].map(function (k) { return '<th class="num">' + (k === 'ytd' ? 'No ano' : k === 'total' ? 'Desde ' + dbr(s.d[0]) : k.replace('m', ' meses').replace('1 meses', '1 mês')) + '</th>'; }).join('') + '</tr></thead><tbody>' +
         [['r', 'Fundo'], ['b', esc(f.bench_nome)], ['c', 'CDI']].map(function (row) { return '<tr><td><b>' + row[1] + '</b></td>' + ['1m', '3m', '6m', 'ytd', '12m', '24m', '36m', '60m', 'total'].map(function (k) { var v = f[row[0] + '_' + k]; return '<td class="num ' + (row[0] === 'r' ? tone(v) : '') + '">' + spct(v) + '</td>'; }).join('') + '</tr>'; }).join('') +
         '</tbody></table></div></section>';
@@ -535,6 +537,8 @@
         dl('Sharpe 12m (contra CDI)', f.sharpe_12m == null ? '—' : f.sharpe_12m.toLocaleString('pt-BR', { maximumFractionDigits: 2 })) +
         '</dl></section>';
       app.innerHTML = html;
+      var bsel = document.getElementById('bsel');
+      if (bsel) bsel.addEventListener('change', function (e) { state.benchSel = state.benchSel || {}; if (e.target.value === (rr[0].bench)) delete state.benchSel[id]; else state.benchSel[id] = e.target.value; savePrefs(); disposeCharts(); var y = window.scrollY; renderFund(id); setTimeout(function () { window.scrollTo(0, y); }, 400); });
       document.getElementById('add-cmp').addEventListener('change', function (e) {
         var i = state.cmp.indexOf(f.id);
         if (e.target.checked && i < 0 && state.cmp.length < 6) state.cmp.push(f.id);
@@ -736,6 +740,32 @@
   function loadCart() { return state.cart ? Promise.resolve(state.cart) : getJSON('data/carteiras.json').then(function (d) { state.cart = d; return d; }); }
   function loadDesc() { return state.desc ? Promise.resolve(state.desc) : getJSON('data/descricoes.json').then(function (d) { state.desc = d; return d; }).catch(function () { state.desc = {}; return {}; }); }
   function loadHist() { return state.hist ? Promise.resolve(state.hist) : getJSON('data/historico.json').then(function (d) { state.hist = d; return d; }); }
+  function loadBench() { return state.bench ? Promise.resolve(state.bench) : getJSON('data/bench.json').then(function (d) { state.bench = d; return d; }); }
+  // troca o benchmark de um fundo por outro índice (série diária alinhada às datas da cota) e recalcula os retornos do benchmark
+  function comBench(f, k, B) {
+    if (!k || k === f.bench || !B || !B.s[k]) return f;
+    var d = B.d, v = B.s[k], j = 0, last = null, s = f.s;
+    var bs = s.d.map(function (x) { while (j < d.length && d[j] <= x) { if (v[j] != null) last = v[j]; j++; } return last; });
+    var i0 = 0; while (i0 < bs.length && bs[i0] == null) i0++;
+    var b0 = bs[i0];
+    bs = bs.map(function (x) { return x == null || !b0 ? null : +(x / b0 * 100).toFixed(4); });
+    var g = Object.assign({}, f, { bench: k, bench_nome: B.nomes[k] || k, bench_fonte: (B.fontes[k] || '') + '; escolhido por você (o original é ' + f.bench_nome + ')', bench_orig: f.bench, s: Object.assign({}, s, { bench: bs }) });
+    var n = s.d.length, end = s.d[n - 1];
+    function ret(ini) { var i = 0; while (i < n && (s.d[i] < ini || bs[i] == null)) i++; return i < n && bs[n - 1] != null && bs[i] ? bs[n - 1] / bs[i] - 1 : null; }
+    function back(m) { var t = new Date(end + 'T12:00:00'); t.setMonth(t.getMonth() - m); return t.toISOString().slice(0, 10); }
+    [1, 3, 6, 12, 24, 36, 60].forEach(function (m) { if (f['r_' + m + 'm'] != null) g['b_' + m + 'm'] = ret(back(m)); });
+    g.b_ytd = f.r_ytd != null ? ret(String(+end.slice(0, 4) - 1) + '-12-31') : null;
+    g.b_total = ret(s.d[0]);
+    var mf = monthly(s.d, s.cota), mb = monthly(s.d, bs.map(function (x) { return x == null ? b0 && 100 : x; }));
+    g.meses_acima_bench = mf.filter(function (x, i) { return mb[i] && x.r > mb[i].r; }).length;
+    return g;
+  }
+  function benchSelect(f, B) {
+    var cur = (state.benchSel || {})[f.id] || f.bench;
+    var orig = f.bench_orig || f.bench;
+    var ks = Object.keys(B.s);
+    return '<label class="small muted">Comparar com <select id="bsel">' + ks.map(function (k) { return '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + esc(B.nomes[k] || k) + (k === orig ? ' (benchmark do fundo)' : '') + '</option>'; }).join('') + '</select></label>';
+  }
   function loadTerm() { return state.term ? Promise.resolve(state.term) : getJSON('data/termometro.json').then(function (d) { state.term = d; return d; }); }
   function fById(idx, id) { return idx.fundos.find(function (f) { return f.id === id; }); }
   function an(n) {
@@ -1297,6 +1327,7 @@
       var C = r[0], F = idx.fundos, byId = {}; F.forEach(function (f) { byId[f.id] = f; });
       var T = r[2], charts = [];
       function lk(f) { return '<a class="fname" href="#fundo-' + f.id + '">' + esc(trunc(fundName(f), 46)) + '</a><span class="fsub">' + esc(f.cat + ' · ' + f.sub) + '</span>'; }
+      function vs(a, b) { return '<a class="btn" style="white-space:nowrap" href="#embate-' + a.id + '-' + b.id + '">Comparar os dois →</a>'; }
       function tab(cols, rows, nt) { nt = nt || 1; function at(i) { return i < nt ? ' style="min-width:190px"' : ' class="num"'; } return '<div class="scroll"><table><thead><tr>' + cols.map(function (c, i) { return '<th' + at(i) + '>' + c + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.map(function (rw) { return '<tr>' + rw.map(function (c, i) { return '<td' + at(i) + '>' + c + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>'; }
       function sec(id, t, lead, body, nota) { return '<section class="card" id="cc-' + id + '"><div class="head"><div><h3>' + t + '</h3><p>' + lead + '</p></div></div>' + body + (nota ? '<p class="small muted">' + nota + '</p>' : '') + '</section>'; }
       function n2(x) { return x == null ? '—' : x.toLocaleString('pt-BR', { maximumFractionDigits: 2 }); }
@@ -1331,8 +1362,8 @@
       var vale = pr1.filter(function (x) { return x.hi.r_12m != null && x.lo.r_12m != null && x.hi.r_12m - x.lo.r_12m <= 0; }).length;
       out.push(sec('risco', 'Mesma proposta, riscos bem diferentes',
         num(pr1.length) + ' pares de fundos têm a mesma categoria, subcategoria, benchmark e classificação ANBIMA, andam juntos (correlação de 0,6 ou mais, ou 40% da carteira em comum) e mesmo assim um oscila pelo menos 1,5 vez mais que o outro. Em ' + num(vale) + ' desses pares o mais arriscado rendeu o mesmo ou menos em 12 meses, ou seja, o risco a mais não foi pago.',
-        tab(['Mais calmo', 'Mais arriscado', 'Vol. 12m', 'Pior queda', 'Ret. 12m', 'Carteira em comum', 'Correlação'], pr1v.slice(0, 15).map(function (x) {
-          return [lk(x.lo), lk(x.hi), pct(x.lo.vol_12m) + ' × ' + pct(x.hi.vol_12m), pct(x.lo.mdd) + ' × ' + pct(x.hi.mdd), '<span class="' + tone(x.lo.r_12m) + '">' + spct(x.lo.r_12m) + '</span> × <span class="' + tone(x.hi.r_12m) + '">' + spct(x.hi.r_12m) + '</span>', x.o == null ? '—' : pct(x.o, 0), c2(x.c)];
+        tab(['Mais calmo', 'Mais arriscado', 'Vol. 12m', 'Pior queda', 'Ret. 12m', 'Carteira em comum', 'Correlação', ''], pr1v.slice(0, 15).map(function (x) {
+          return [lk(x.lo), lk(x.hi), pct(x.lo.vol_12m) + ' × ' + pct(x.hi.vol_12m), pct(x.lo.mdd) + ' × ' + pct(x.hi.mdd), '<span class="' + tone(x.lo.r_12m) + '">' + spct(x.lo.r_12m) + '</span> × <span class="' + tone(x.hi.r_12m) + '">' + spct(x.hi.r_12m) + '</span>', x.o == null ? '—' : pct(x.o, 0), c2(x.c), vs(x.lo, x.hi)];
         }), 2), 'Só fundos com R$ 30 milhões ou mais e que não são cópias um do outro (menos de 95% de carteira em comum). Volatilidade e pior queda em 12 meses e no histórico.'));
       resumo.push([pr1.length + ' pares com a mesma proposta e risco muito diferente', 'risco']);
 
@@ -1348,13 +1379,13 @@
       var plDup = Object.keys(envolvidos).reduce(function (s2, k) { return s2 + (envolvidos[k].pl || 0); }, 0);
       out.push(sec('sobrep', 'Fundos com muita carteira em comum',
         num(alto.length) + ' pares de fundos diferentes dividem entre 60% e 95% da carteira em ' + mlabel(C.mes_ref) + '. Outros ' + num(dup.length) + ' pares, envolvendo ' + num(Object.keys(envolvidos).length) + ' fundos e ' + brl(plDup) + ', são praticamente a mesma carteira (95% ou mais): em geral a mesma estratégia em canais diferentes ou fundos que aplicam no mesmo fundo da casa.',
-        tab(['Fundo A', 'Fundo B', 'Em comum', 'Correlação', 'Taxa A × B', 'Patrimônio A × B'], alto.slice(0, 15).map(function (x) { return [lk(x.a), lk(x.b), pct(x.v, 0), c2(co(x.a.id, x.b.id)), tx(x.a) + ' × ' + tx(x.b), brl(x.a.pl) + ' × ' + brl(x.b.pl)]; }), 2),
+        tab(['Fundo A', 'Fundo B', 'Em comum', 'Correlação', 'Taxa A × B', 'Patrimônio A × B', ''], alto.slice(0, 15).map(function (x) { return [lk(x.a), lk(x.b), pct(x.v, 0), c2(co(x.a.id, x.b.id)), tx(x.a) + ' × ' + tx(x.b), brl(x.a.pl) + ' × ' + brl(x.b.pl), vs(x.a, x.b)]; }), 2),
         'Sem caixa, compromissadas, derivativos e posições confidenciais. Previdências espelho de um fundo aberto ficaram de fora (veja o modo "Juntar com o fundo espelho").'));
       var caro = pr2.filter(function (x) { return x.v >= 0.8 && x.a.adm != null && x.b.adm != null && Math.abs(x.a.adm - x.b.adm) >= 0.3; }).map(function (x) { var c = x.a.adm > x.b.adm ? x.a : x.b; return { caro: c, barato: c === x.a ? x.b : x.a, v: x.v }; }).sort(function (x, y) { return (y.caro.adm - y.barato.adm) * (y.caro.pl || 0) - (x.caro.adm - x.barato.adm) * (x.caro.pl || 0); });
       var custo = caro.reduce(function (s2, x) { return s2 + (x.caro.adm - x.barato.adm) / 100 * (x.caro.pl || 0); }, 0);
       out.push(sec('taxa', 'Mesma carteira, taxa diferente',
         num(caro.length) + ' pares têm 80% ou mais da carteira em comum e uma diferença de taxa de administração de 0,3 ponto ou mais. Se o patrimônio do mais caro pagasse a taxa do mais barato, seriam cerca de ' + brl(custo) + ' por ano a menos em taxas (somando os pares, pode contar um fundo mais de uma vez).',
-        tab(['Mais caro', 'Mais barato', 'Em comum', 'Taxas', 'Ret. 12m', 'Patrimônio do mais caro'], caro.slice(0, 15).map(function (x) { return [lk(x.caro), lk(x.barato), pct(x.v, 0), tx(x.caro) + ' × ' + tx(x.barato), spct(x.caro.r_12m) + ' × ' + spct(x.barato.r_12m), brl(x.caro.pl)]; }), 2),
+        tab(['Mais caro', 'Mais barato', 'Em comum', 'Taxas', 'Ret. 12m', 'Patrimônio do mais caro', ''], caro.slice(0, 15).map(function (x) { return [lk(x.caro), lk(x.barato), pct(x.v, 0), tx(x.caro) + ' × ' + tx(x.barato), spct(x.caro.r_12m) + ' × ' + spct(x.barato.r_12m), brl(x.caro.pl), vs(x.caro, x.barato)]; }), 2),
         'Diferenças de público (varejo, qualificado, previdência), de prazo de resgate ou de canal de distribuição costumam explicar parte da diferença de taxa.'));
       resumo.push([caro.length + ' pares com a mesma carteira e taxa diferente', 'taxa']);
 
@@ -1392,7 +1423,7 @@
       pr5.sort(function (x, y) { return y.c - x.c; });
       out.push(sec('div', 'Estratégias diferentes, mesmo comportamento',
         num(pr5.length) + ' pares de fundos com benchmark e subcategoria diferentes têm correlação de 0,85 ou mais nos retornos semanais. Quem compra os dois achando que diversificou leva, na prática, quase o mesmo risco.',
-        tab(['Fundo A', 'Fundo B', 'Benchmarks', 'Correlação', 'Carteira em comum'], pr5.slice(0, 15).map(function (x) { return [lk(x.a), lk(x.b), esc(x.a.bench_nome + ' × ' + x.b.bench_nome), c2(x.c), x.o == null ? '—' : pct(x.o, 0)]; }), 2),
+        tab(['Fundo A', 'Fundo B', 'Benchmarks', 'Correlação', 'Carteira em comum', ''], pr5.slice(0, 15).map(function (x) { return [lk(x.a), lk(x.b), esc(x.a.bench_nome + ' × ' + x.b.bench_nome), c2(x.c), x.o == null ? '—' : pct(x.o, 0), vs(x.a, x.b)]; }), 2),
         'Correlação das últimas ' + R.semanas + ' semanas. Previdência e FGTS ficaram de fora (costumam replicar fundos abertos). Fundos de renda fixa muito estáveis (volatilidade abaixo de 1%) ficaram de fora porque qualquer par deles tende a parecer correlacionado.'));
       resumo.push([pr5.length + ' pares de estratégias diferentes que andam juntos', 'div']);
 
@@ -1517,6 +1548,73 @@
       charts.forEach(function (fn) { try { fn(); } catch (e) { console.error(e); } });
       app.querySelectorAll('[data-goto]').forEach(function (a2) { a2.addEventListener('click', function (e) { e.preventDefault(); var el = document.getElementById(a2.dataset.goto); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }); });
     }).catch(function (e) { app.innerHTML = '<div class="card"><h3>Não consegui montar as conclusões</h3><p class="muted">' + esc(e.message) + '</p></div>'; });
+  }
+
+  // ------------------------------------------------------------ embate: dois fundos lado a lado
+  function renderEmbate(idx, ia, ib) {
+    app.innerHTML = '<p class="muted">Carregando os dois fundos…</p>';
+    Promise.all([loadFund(ia), loadFund(ib), loadCart().catch(function () { return null; }), loadDesc(), loadTerm().catch(function () { return null; })]).then(function (r) {
+      var A = r[0], Bf = r[1], C = r[2], D = r[3], T = r[4];
+      var cor = [css('--c1'), css('--c2')];
+      function ov() { if (!C) return null; var S = C.sobrep, i = S.ids.indexOf(ia), j = S.ids.indexOf(ib); return i >= 0 && j >= 0 ? S.m[i][j] / 1000 : null; }
+      function co() { if (!C) return null; var R = C.corr, i = R.ids.indexOf(ia), j = R.ids.indexOf(ib); return i >= 0 && j >= 0 && R.m[i][j] != null ? R.m[i][j] / 100 : null; }
+      function risco(f) { var L = (D[f.id] || {}).lamina; return L && L.risco ? Math.round(L.risco) + ' de 5' : '—'; }
+      var o = ov(), c = co();
+      // linha: [rótulo, valor A, valor B, formato, maior é melhor?]
+      var linhas = [
+        ['Categoria', A.cat + ' · ' + A.sub, Bf.cat + ' · ' + Bf.sub, 't'],
+        ['Benchmark', A.bench_nome, Bf.bench_nome, 't'],
+        ['Patrimônio', A.pl, Bf.pl, 'brl', 1],
+        ['Cotistas', A.cotistas, Bf.cotistas, 'num', 1],
+        ['Taxa de administração', A.adm, Bf.adm, 'tx', -1],
+        ['Taxa de performance', A.perf, Bf.perf, 'perf', 0],
+        ['Retorno 12 meses', A.r_12m, Bf.r_12m, 'p', 1],
+        ['Contra o benchmark, 12m', A.r_12m != null && A.b_12m != null ? A.r_12m - A.b_12m : null, Bf.r_12m != null && Bf.b_12m != null ? Bf.r_12m - Bf.b_12m : null, 'pp', 1],
+        ['Retorno 36 meses', A.r_36m, Bf.r_36m, 'p', 1],
+        ['Contra o benchmark, 36m', A.r_36m != null && A.b_36m != null ? A.r_36m - A.b_36m : null, Bf.r_36m != null && Bf.b_36m != null ? Bf.r_36m - Bf.b_36m : null, 'pp', 1],
+        ['Volatilidade 12m', A.vol_12m, Bf.vol_12m, 'v', -1],
+        ['Pior queda (histórico)', A.mdd, Bf.mdd, 'v', 1],
+        ['Sharpe 12m', A.sharpe_12m, Bf.sharpe_12m, 'n', 1],
+        ['Captação líquida 12m', A.captacao_12m, Bf.captacao_12m, 'brl', 1],
+        ['Receita estimada 12m', bruto(rev12(A)), bruto(rev12(Bf)), 'brl', 0],
+        ['Classe de risco (lâmina)', risco(A), risco(Bf), 't']
+      ];
+      function fmt(v, t) { if (v == null) return '—'; if (t === 't') return esc(v); if (t === 'brl') return brl(v); if (t === 'num') return num(v); if (t === 'tx') return taxa(v); if (t === 'perf') return v ? v + '%' : 'não'; if (t === 'p') return spct(v); if (t === 'pp') return pp(v); if (t === 'v') return pct(v); return v.toLocaleString('pt-BR', { maximumFractionDigits: 2 }); }
+      function marca(l, lado) { var a = l[1], b = l[2], d = l[4]; if (!d || a == null || b == null || a === b || typeof a !== 'number') return ''; var ganha = d > 0 ? (lado === 0 ? a > b : b > a) : (lado === 0 ? a < b : b < a); return ganha ? ' style="font-weight:700;color:var(--pos)"' : ''; }
+      var nA = fundName(A), nB = fundName(Bf);
+      var html = '<section class="card"><div class="head"><div><p class="small"><a href="#conclusoes">← Conclusões</a></p><h2>Embate</h2><p><span style="color:' + cor[0] + ';font-weight:700">●</span> <a href="#fundo-' + A.id + '">' + esc(nA) + '</a><br><span style="color:' + cor[1] + ';font-weight:700">●</span> <a href="#fundo-' + Bf.id + '">' + esc(nB) + '</a></p></div></div>' +
+        '<div class="grid2"><p class="small">' + esc((D[A.id] || {}).curta || '') + '</p><p class="small">' + esc((D[Bf.id] || {}).curta || '') + '</p></div></section>' +
+        '<div class="kpis">' + kpi('Carteira em comum', o == null ? '—' : pct(o, 0), o == null ? 'sem carteira comparável' : '<a href="#" id="emb-sob">ver ativos em comum</a>') + kpi('Correlação semanal', c == null ? '—' : c.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), C ? 'últimas ' + C.corr.semanas + ' semanas' : '') + '<div class="kpi" id="emb-k3"></div></div>' +
+        '<section class="card"><div class="head"><div><h3>Lado a lado</h3><p>Em verde, o melhor dos dois em cada linha (quando há um melhor claro).</p></div></div><div class="scroll"><table><thead><tr><th></th><th class="num">' + esc(trunc(nA, 40)) + '</th><th class="num">' + esc(trunc(nB, 40)) + '</th></tr></thead><tbody>' +
+        linhas.map(function (l) { return '<tr><td>' + l[0] + '</td><td class="num"' + marca(l, 0) + '>' + fmt(l[1], l[3]) + '</td><td class="num"' + marca(l, 1) + '>' + fmt(l[2], l[3]) + '</td></tr>'; }).join('') + '</tbody></table></div></section>' +
+        '<section class="card"><div class="head"><div><h3>Cota, base 100 no início comum</h3><p>Os dois fundos desde a primeira data em que ambos têm cota.</p></div></div><div class="chart tall" id="emb-cota"></div></section>' +
+        '<div class="grid2">' + card('Quedas a partir do pico', 'Quanto cada cota estava abaixo do seu maior valor.', 'emb-dd') + card('Retorno em 12 meses, janela móvel', '', 'emb-r12') +
+        card('Patrimônio', '', 'emb-pl') + card('Cotistas', 'Em previdência o cotista é a seguradora.', 'emb-cot') + '</div>';
+      app.innerHTML = html;
+      var lk = document.getElementById('emb-sob'); if (lk) lk.addEventListener('click', function (e) { e.preventDefault(); state.cartView = 'sobrep'; state.pairA = ia; state.pairB = ib; state.fsel = []; location.hash = 'carteiras'; });
+      // datas comuns
+      var mb = {}; Bf.s.d.forEach(function (d, i) { mb[d] = i; });
+      var ds = [], xa = [], xb = [];
+      A.s.d.forEach(function (d, i) { var j = mb[d]; if (j != null && A.s.cota[i] != null && Bf.s.cota[j] != null) { ds.push(d); xa.push(A.s.cota[i]); xb.push(Bf.s.cota[j]); } });
+      if (ds.length < 5) { document.getElementById('emb-cota').outerHTML = '<p class="muted">Os dois fundos não têm cotas no mesmo período.</p>'; return; }
+      function b100(a) { return a.map(function (v) { return +(v / a[0] * 100).toFixed(3); }); }
+      var X = { type: 'category', data: ds.map(dbr), boundaryGap: false };
+      mk('emb-cota', { xAxis: X, yAxis: { type: 'value', scale: true }, legend: { top: 0 }, grid: { top: 40, bottom: 44 }, tooltip: { valueFormatter: function (v) { return v == null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: 2 }); } }, dataZoom: [{ type: 'inside' }, { type: 'slider', height: 22, bottom: 4 }],
+        series: [{ name: trunc(nA, 40), type: 'line', symbol: 'none', color: cor[0], data: b100(xa) }, { name: trunc(nB, 40), type: 'line', symbol: 'none', color: cor[1], data: b100(xb) }] });
+      mk('emb-dd', { xAxis: X, yAxis: { type: 'value', max: 0, axisLabel: { formatter: pctAxis(0) } }, tooltip: { valueFormatter: function (v) { return pct(v); } }, dataZoom: [{ type: 'inside' }], series: [{ name: trunc(nA, 30), type: 'line', symbol: 'none', color: cor[0], data: drawdown(xa) }, { name: trunc(nB, 30), type: 'line', symbol: 'none', color: cor[1], data: drawdown(xb) }] });
+      mk('emb-r12', { xAxis: X, yAxis: { type: 'value', axisLabel: { formatter: pctAxis(0) } }, tooltip: { valueFormatter: function (v) { return spct(v); } }, dataZoom: [{ type: 'inside' }], series: [{ name: trunc(nA, 30), type: 'line', symbol: 'none', color: cor[0], data: rolling12(xa) }, { name: trunc(nB, 30), type: 'line', symbol: 'none', color: cor[1], data: rolling12(xb) }] });
+      var ra = [], rb = []; for (var i = 1; i < xa.length; i++) { ra.push(xa[i] / xa[i - 1] - 1); rb.push(xb[i] / xb[i - 1] - 1); }
+      var ganha = ra.filter(function (x, i) { return x > rb[i]; }).length;
+      document.getElementById('emb-k3').innerHTML = '<span class="l">Dias em que A rendeu mais</span><span class="v">' + pct(ganha / ra.length, 0) + '</span><span class="n">de ' + num(ra.length) + ' dias com cota dos dois</span>';
+      function serie(f, k, dk) { var o2 = {}; (f.s[dk] || []).forEach(function (d, i) { o2[d] = f.s[k][i]; }); return o2; }
+      function dupla(id, k, dk, fmtv) {
+        var sa = serie(A, k, dk), sb = serie(Bf, k, dk), dd = Object.keys(sa).concat(Object.keys(sb)).filter(function (d, i, a) { return a.indexOf(d) === i; }).sort();
+        if (!dd.length) { document.getElementById(id).outerHTML = '<p class="muted small">Sem dados.</p>'; return; }
+        mk(id, { xAxis: { type: 'category', data: dd.map(dbr), boundaryGap: false }, yAxis: { type: 'value', axisLabel: { formatter: fmtv } }, tooltip: { valueFormatter: fmtv }, dataZoom: [{ type: 'inside' }], series: [{ name: trunc(nA, 30), type: 'line', symbol: 'none', connectNulls: true, color: cor[0], data: dd.map(function (d) { return sa[d] == null ? null : sa[d]; }) }, { name: trunc(nB, 30), type: 'line', symbol: 'none', connectNulls: true, color: cor[1], data: dd.map(function (d) { return sb[d] == null ? null : sb[d]; }) }] });
+      }
+      dupla('emb-pl', 'pl', 'pl_d', brlAxis);
+      dupla('emb-cot', 'cotistas', 'pl_d', function (v) { return num(v); });
+    }).catch(function (e) { app.innerHTML = '<div class="card"><h3>Não consegui abrir o embate</h3><p class="muted">' + esc(e.message) + '</p><p><a href="#conclusoes">Voltar</a></p></div>'; });
   }
 
   // ------------------------------------------------------------ termômetro

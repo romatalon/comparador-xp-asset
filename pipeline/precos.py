@@ -40,6 +40,26 @@ def sgs(codigo, inicio="01/12/2020"):
     df["valor"] = pd.to_numeric(df.valor)
     return df.set_index("data").valor
 
+def b3_indice(codigo, inicio="2020-12-01"):
+    """Fechamento diário de um índice da B3 (IFIX, IFIL, IDIV, SMLL...), pela estatística pública do site da B3."""
+    linhas = {}
+    for ano in range(pd.Timestamp(inicio).year, pd.Timestamp.today().year + 1):
+        q = base64.b64encode(json.dumps({"index": codigo, "language": "pt-br", "year": str(ano)}).encode()).decode()
+        d = _get(f"https://sistemaswebb3-listados.b3.com.br/indexStatisticsProxy/IndexCall/GetPortfolioDay/{q}")
+        for r in (d or {}).get("results", []):
+            for m in range(1, 13):
+                v = r.get(f"rateValue{m}")
+                if v:
+                    try:
+                        linhas[pd.Timestamp(ano, m, int(r["day"]))] = float(v.replace(".", "").replace(",", "."))
+                    except ValueError:
+                        pass
+    if not linhas:
+        return None
+    s = pd.Series(linhas).sort_index()
+    return s[s.index >= inicio]
+
+
 def b3_listados():
     out = []
     for tf in ["ETF", "ETF-RF", "ETF-CRIPTO", "FII"]:

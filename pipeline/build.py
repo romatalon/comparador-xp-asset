@@ -87,10 +87,10 @@ def benchmark_de(r, nome, perf_param):
     p = (perf_param or "").upper()
     if r["categ"] == "ETFs":
         regras = [
-            (r"IBOVESPA", "IBOV"), (r"NASDAQ", "NDX"), (r"S&P 500", "SPX"), (r"LBMA OURO|B3 OURO", "OURO"),
+            (r"IFIX", "IFIXL"), (r"IBOVESPA", "IBOV"), (r"NASDAQ", "NDX"), (r"S&P 500", "SPX"), (r"LBMA OURO|B3 OURO", "OURO"),
             (r"PRATA", "PRATA"), (r"BITCOIN", "BTC"), (r"ETHEREUM", "ETH"), (r"CHINA", "CHINA"),
             (r"ALL COUNTRIES", "ACWI"), (r"US 3000", "USTECH"), (r"AGGREGATE", "USAGG"), (r"DOLAR", "DOLAR"),
-            (r"IMA-B5", "IMAB5"), (r"IMA-B", "IMAB"), (r"IRF-M", "IRFM"), (r"SMALL", "SMLL"),
+            (r"IMA-B5", "IMAB5"), (r"IMA-B", "IMAB"), (r"IRF-M|PREFIXADO", "IRFM"), (r"SMALL", "SMLL"),
             (r"DIVIDENDOS|VALOR", "IDIV"), (r"INFRAESTRUTURA", "IBOV"),
         ]
         for rx, b in regras:
@@ -120,7 +120,7 @@ def benchmark_de(r, nome, perf_param):
         return "IMAB"
     if r["categ"] == "Cambial" or "DOLAR" in n:
         return "DOLAR"
-    if "OURO" in n:
+    if re.search(r"\bOURO\b", n):  # cuidado: "TESOURO" contém OURO
         return "OURO"
     return "CDI"
 
@@ -396,8 +396,6 @@ def main():
                     series["taxa_adm_mes"] = fm.Percentual_Despesas_Taxa_Administracao
             else:
                 pl_s = None
-            if bcode == "IFIX" and ticker == "XFIX":
-                bcode = "CDI"
         cot_s = cot_s[cot_s.index >= "2021-01-01"]
         if len(cot_s) < 20:
             excl_extra.append((r, "Histórico curto demais"))

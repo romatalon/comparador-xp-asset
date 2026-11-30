@@ -11,7 +11,8 @@ DEFS = {
     "IMAB": ("IMA-B", "y:IMAB11.SA", "aproximado pelo ETF IMAB11 (iShares), líquido da taxa do ETF"),
     "IMAB5": ("IMA-B 5", "y:B5P211.SA", "aproximado pelo ETF B5P211 (It Now)"),
     "IRFM": ("IRF-M", "y:IRFM11.SA", "aproximado pelo ETF IRFM11 (It Now)"),
-    "IFIX": ("IFIX", "y:XFIX11.SA", "aproximado pelo ETF XFIX11, que replica o IFIX"),
+    "IFIX": ("IFIX", "b3:IFIX", "B3, índice oficial (retorno total)"),
+    "IFIXL": ("IFIX-L", "b3:IFIL", "B3, índice oficial (retorno total, FIIs mais líquidos)"),
     "SMLL": ("Small caps (SMLL)", "y:SMAL11.SA", "aproximado pelo ETF SMAL11 (iShares)"),
     "IDIV": ("Dividendos (IDIV)", "y:DIVO11.SA", "aproximado pelo ETF DIVO11 (It Now)"),
     "SPX": ("S&P 500 em reais", "usd:^SP500TR", "S&P 500 Total Return (Yahoo) x PTAX"),
@@ -46,6 +47,11 @@ def carregar(inicio="2020-12-01"):
         if k in out:
             continue
         kind, t = src.split(":", 1)
+        if kind == "b3":
+            s = precos.b3_indice(t, inicio)
+            if s is not None:
+                out[k] = s
+            continue
         s = precos.yahoo(t, inicio)
         if s is None:
             continue

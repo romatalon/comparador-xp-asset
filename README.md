@@ -111,8 +111,10 @@ Observações:
 | Carteiras mensais | CVM, composição e diversificação das aplicações `cda_fi_AAAAMM.zip` (blocos 1 a 8, confidenciais e PL) |
 
 Benchmarks aproximados por ETF quando o índice não é público de graça: IMA-B (IMAB11), IMA-B 5 (B5P211), IRF-M (IRFM11),
-IFIX (XFIX11), small caps (SMAL11), dividendos (DIVO11), ações China (MCHI), ações globais (ACWI), tecnologia EUA
-(IXN), títulos EUA (AGG). Índices em dólar são convertidos pela PTAX.
+small caps (SMAL11), dividendos (DIVO11), ações China (MCHI), ações globais (ACWI), tecnologia EUA
+(IXN), títulos EUA (AGG). IFIX e IFIX-L vêm direto da B3 (estatística diária pública do índice). Índices em dólar são
+convertidos pela PTAX. Na página de cada fundo dá para trocar o benchmark por qualquer um desses índices ("Comparar
+com"); a escolha fica salva no navegador.
 
 ## Metodologia
 
@@ -186,7 +188,7 @@ python build.py --raw /tmp/dados_xp --out ../web/data
 python carteiras.py --raw /tmp/dados_xp --web ../web/data    # depois do build; apague cda_xp.parquet para reler a CDA
 python termometro.py --raw /tmp/dados_xp --web ../web/data
 python espelhos.py --web ../web/data          # opcional, já roda dentro de carteiras.py
-python historico.py --web ../web/data         # retornos semanais e sobreposição por fim de ano (filtros)
+python historico.py --web ../web/data --raw /tmp/dados_xp   # filtros de período/fundos e índices diários (bench.json)
 python descricoes.py --raw /tmp/dados_xp --web ../web/data   # lâminas baixadas por baixar.py
 ```
 

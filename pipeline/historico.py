@@ -7,8 +7,11 @@ sobrep: sobreposição entre fundos no fim de cada ano e no mês de referência,
         Fundo com mais de 10% em posições confidenciais naquele mês usa a carteira mais recente
         sem esse problema, até 6 meses antes. Matriz guardada só no triângulo superior, em milésimos.
 
-Lê web/funds/*.json (campo cart, gerado por carteiras.py) e web/carteiras.json. Escreve web/historico.json.
-Uso: python historico.py --web WEB
+bench:  índices diários desde 2021 (web/bench.json), para o seletor "comparar com" da página de cada fundo.
+
+Lê web/funds/*.json (campo cart, gerado por carteiras.py), web/carteiras.json e RAW/bench.parquet.
+Escreve web/historico.json e web/bench.json.
+Uso: python historico.py --web WEB [--raw RAW]
 """
 import argparse
 import json
@@ -40,6 +43,7 @@ def pesos(cart, t):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--web", required=True)
+    ap.add_argument("--raw", default=None)
     a = ap.parse_args()
     web = Path(a.web)
     idx = json.load(open(web / "index.json"))
@@ -90,6 +94,14 @@ def main():
             ov = np.minimum(M[:, [i]], M[:, i + 1:]).sum(axis=0) if i + 1 < len(ids) else []
             tri.extend(int(round(v * 1000)) for v in ov)
         sob[mes] = {"ids": ids, "tri": tri}
+    if a.raw and (Path(a.raw) / "bench.parquet").exists():
+        import benchmarks as bm
+        b = pd.read_parquet(Path(a.raw) / "bench.parquet").ffill()
+        b = b[b.index >= "2021-01-01"].dropna(how="all")
+        ks = [k for k in b.columns if k in bm.DEFS]
+        json.dump({"d": [d.strftime("%Y-%m-%d") for d in b.index], "nomes": {k: bm.DEFS[k][0] for k in ks}, "fontes": {k: bm.DEFS[k][2] for k in ks},
+                   "s": {k: [None if pd.isna(v) else round(float(v), 6) for v in b[k].values] for k in ks}},
+                  open(web / "bench.json", "w"), ensure_ascii=False, separators=(",", ":"))
     out = {"sem": sem, "sobrep": sob}
     json.dump(out, open(web / "historico.json", "w"), ensure_ascii=False, separators=(",", ":"))
     print(f"ok histórico: {len(ordem)} fundos com retornos semanais ({sem['d'][0]} a {sem['d'][-1]}); sobreposição em {', '.join(sob)}")
