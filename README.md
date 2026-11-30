@@ -9,20 +9,32 @@ custos e receita estimada da gestora. Só usa dados públicos e gratuitos.
 
 ## O que tem no app
 
-- **Visão geral:** patrimônio por categoria ao longo do tempo, captação líquida mensal, receita estimada mensal
-  (administração e performance), mapa do patrimônio, custo contra resultado, risco contra retorno, quem bateu o
-  benchmark, maiores geradores de receita.
+Menu: Visão geral, Fundos (Lista e Comparar), Análises (Conclusões, Carteiras, Termômetro) e Receita da gestora;
+Metodologia fica no link ao lado da busca. A busca no topo leva a qualquer fundo de qualquer aba. Toda tabela tem um
+botão "Baixar CSV" (separador ponto e vírgula).
+
+- **Visão geral:** destaques das Conclusões, patrimônio por categoria ao longo do tempo, captação líquida mensal,
+  mapa do patrimônio, custo contra resultado, risco contra retorno, quem bateu o benchmark.
 - **Conclusões:** leituras automáticas recalculadas a cada atualização: fundos com a mesma proposta e riscos muito
   diferentes, fundos com muita carteira em comum, mesma carteira com taxa diferente, fundos abaixo do benchmark em
   12 e 36 meses, mais risco que o CDI com menos retorno, taxa alta sem resultado, estratégias diferentes que andam
   juntas, para onde vai o dinheiro, receita concentrada, fundos pequenos demais e o melhor risco-retorno por categoria.
-- **Fundos:** descrição curta de cada produto e busca também pela descrição; tabela filtrável e ordenável (patrimônio, taxas, retornos, volatilidade, pior queda, Sharpe, captação,
-  receita estimada).
+  Organizadas em cinco blocos que abrem e fecham: Produtos parecidos, Desempenho, Liquidez e prazos, Dinheiro e
+  cotistas, Gestora. Liquidez e prazos traz a distribuição do patrimônio por prazo de resgate (cotização mais
+  pagamento, em dias úteis), se prazo longo paga retorno extra dentro de cada categoria, fundos de prazo longo sem
+  prêmio e pares com a mesma carteira e prazo diferente.
+- **Fundos:** tabela filtrável e ordenável (patrimônio, taxas, retornos, volatilidade, pior queda, Sharpe, captação,
+  prazo de resgate, receita estimada), 50 por página, com opção de agrupar por categoria e de mostrar a descrição
+  (que também aparece ao parar o mouse no nome); busca também pela descrição.
 - **Página de cada fundo:** "Sobre o fundo" (objetivo e política da lâmina, público, classe de risco, aplicação
   mínima, prazos de resgate, limites, classificação ANBIMA), cota base 100 contra benchmark e CDI com zoom e períodos (1, 2, 3, 5 anos, tudo), retorno por
   janela, drawdown, retorno móvel de 12 meses, volatilidade móvel, retorno anual, diferença mensal contra o benchmark,
   patrimônio e cotistas, captação mensal, receita estimada mensal, dividend yield (FIIs), mapa de calor mês a mês e ficha.
-- **Comparar:** até 6 produtos e qualquer índice, lado a lado.
+- **Página do fundo, Relações com outros fundos:** em quais leituras das Conclusões o fundo aparece, os quatro
+  fundos com mais carteira em comum e os quatro mais correlacionados (com atalho para comparar) e um resumo da carteira.
+- **Comparar:** até 6 produtos e qualquer índice, lado a lado. Com exatamente dois, mostra o embate: carteira em comum,
+  correlação, dias em que um rendeu mais, tabela com o melhor de cada linha, patrimônio e cotistas. Os botões
+  "Comparar os dois" das Conclusões abrem esta tela.
 - **Receita da gestora:** controles para a parte da taxa que fica com a gestora, receita por categoria, por CNPJ de
   gestora, taxa média ponderada, receita anual e ranking.
 - **Carteiras:** composição declarada à CVM (CDA) mês a mês desde jan/2019. Quatro visões: toda a gestora (onde está
@@ -217,7 +229,7 @@ pipeline/
   termometro.py   termômetro de aceitação e atenção (data/termometro.json)
   espelhos.py     previdências que replicam um fundo aberto (modo "juntar")
   historico.py    retornos semanais e sobreposição por fim de ano (data/historico.json)
-  descricoes.py   descrição de cada produto: lâmina, extrato, cadastro, informe de FII (data/descricoes.json)
+  descricoes.py   descrição e prazo de resgate de cada produto: lâmina, extrato, cadastro, informe de FII (data/descricoes.json)
 web/
   index.html, app.js (ECharts 5.5)
   data/index.json, data/carteiras.json, data/termometro.json, data/historico.json, data/descricoes.json,

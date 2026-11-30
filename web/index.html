@@ -96,6 +96,22 @@ summary{cursor:pointer;font-weight:600;padding:6px 0}
 .cmp-item{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:4px 6px 4px 12px;font-size:13px;font-weight:600}
 .cmp-item button{border:none;background:var(--soft);color:var(--ink);border-radius:999px;width:28px;height:28px;cursor:pointer}
 .sw{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:middle;margin-right:4px}
+.navwrap{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.hsearch{display:flex;gap:12px;align-items:center}.hsearch input{min-width:min(100%,220px)}
+#lk-met{font-weight:600;color:var(--muted);text-decoration:none}#lk-met[aria-current]{color:var(--accent)}
+.subtabs{display:flex;gap:6px;flex-wrap:wrap}
+.subtabs a{padding:7px 14px;border-radius:999px;border:1px solid var(--line);text-decoration:none;color:var(--muted);font-weight:600;font-size:13.5px;background:var(--card);min-height:36px;display:flex;align-items:center}
+.subtabs a[aria-current="page"]{border-color:var(--accent);color:var(--accent);background:var(--accent-bg)}
+details.grp{border:none;padding:0}
+details.grp>summary{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px;font-weight:400}
+details.grp>summary::-webkit-details-marker{display:none}
+details.grp[open]>summary{border-color:var(--accent)}
+.grp-t{display:flex;flex-direction:column;gap:3px;min-width:0}.grp-t b{font-family:var(--f-display);font-size:17px;font-weight:600}
+.grp-i{font-size:18px;color:var(--muted);transition:transform .15s}details.grp[open] .grp-i{transform:rotate(180deg)}
+.grp-b{display:flex;flex-direction:column;gap:18px;margin-top:14px}
+td.grp-row{background:var(--soft);font-weight:700;font-size:13px}
+.btn.csv{align-self:flex-start;font-size:12px;min-height:30px;padding:4px 10px;color:var(--muted)}
+.lopts{display:flex;gap:14px;flex-wrap:wrap;font-size:13px}.lopts label{display:flex;gap:6px;align-items:center}
 footer{font-size:12.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -106,17 +122,17 @@ footer{font-size:12.5px;color:var(--muted);display:flex;flex-direction:column;ga
       <h1><a href="#visao">Comparador XP Asset</a></h1>
       <p class="muted small" id="asof">Carregando dados da CVM…</p>
     </div>
+    <div class="navwrap">
     <nav class="tabs" aria-label="Seções">
       <a href="#visao" data-r="visao">Visão geral</a>
-      <a href="#conclusoes" data-r="conclusoes">Conclusões</a>
       <a href="#fundos" data-r="fundos">Fundos</a>
-      <a href="#comparar" data-r="comparar">Comparar</a>
-      <a href="#carteiras" data-r="carteiras">Carteiras</a>
-      <a href="#termometro" data-r="termometro">Termômetro</a>
+      <a href="#conclusoes" data-r="analises">Análises</a>
       <a href="#gestora" data-r="gestora">Receita da gestora</a>
-      <a href="#metodologia" data-r="metodologia">Metodologia e exclusões</a>
     </nav>
+    <div class="hsearch"><input id="gq" type="search" list="gq-dl" placeholder="Ir para um fundo…" aria-label="Ir para um fundo"><datalist id="gq-dl"></datalist><a class="small" href="#metodologia" id="lk-met">Metodologia</a></div>
+    </div>
   </header>
+  <nav class="subtabs" id="subnav" aria-label="Subseções" hidden></nav>
   <div class="banner" id="aviso"><b>Leia antes:</b> dados públicos da CVM, B3 (via Yahoo Finance) e Banco Central. A receita da gestora é uma <b>estimativa</b> feita com a taxa de administração e de performance, não um número divulgado. Ficaram de fora FIPs, FIDCs, FIAGROs, fundos exclusivos, fundos master, veículos para investidor profissional, FIIs sem negociação em bolsa e os fundos da XP Advisory e da XP Vida e Previdência com gestão de terceiros. <a href="#metodologia">Veja a lista completa e os motivos.</a></div>
   <main id="app" aria-live="polite"><p class="muted">Carregando…</p></main>
   <footer>

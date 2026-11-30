@@ -86,6 +86,10 @@ def laminas(raw, ids):
             "aplic_min": _num(r.get("INVEST_INICIAL_MIN")),
             "conv_resg": _num(r.get("QT_DIA_CONVERSAO_COTA_RESGATE")),
             "pag_resg": _num(r.get("QT_DIA_PAGTO_RESGATE")),
+            "conv_apl": _num(r.get("QT_DIA_CONVERSAO_COTA_COMPRA")),
+            "carencia": _num(r.get("QT_DIA_CAREN")),
+            "tipo_dia": _txt(r.get("TP_DIA_PAGTO_RESGATE"), 20),
+            "resg_min": _num(r.get("RESGATE_MIN")),
             "lim_ext": _num(r.get("PR_PL_ATIVO_EXTERIOR")),
             "lim_cp": _num(r.get("PR_PL_ATIVO_CRED_PRIV")),
             "lim_alav": _num(r.get("PR_PL_ALAVANC")),
@@ -96,7 +100,7 @@ def laminas(raw, ids):
 
 def extratos(raw, ids):
     dfs = []
-    for f in sorted(glob.glob(str(raw / "extrato_fi_20*.csv")))[-3:]:
+    for f in sorted(glob.glob(str(raw / "extrato_fi_20*.csv"))):
         d = pd.read_csv(f, sep=";", encoding="latin1", dtype=str, on_bad_lines="skip")
         d = d.rename(columns={"CNPJ_FUNDO": "CNPJ_FUNDO_CLASSE"})
         d["id"] = _cnpj(d.CNPJ_FUNDO_CLASSE)
@@ -113,7 +117,35 @@ def extratos(raw, ids):
             "conv_resg": _num(r.get("QT_DIA_CONVERSAO_COTA")),
             "pag_resg": _num(r.get("QT_DIA_PAGTO_RESGATE")),
             "derivativos": _txt(r.get("FINALIDADE_OPER_DERIV"), 120),
+            "tipo_dia": _txt(r.get("TP_DIA_PAGTO_RESGATE"), 20),
+            "saida": _num(r.get("TAXA_SAIDA_PR")) if str(r.get("EXISTE_TAXA_SAIDA")) == "S" else None,
         }
+    return out
+
+
+def prazo(f, L, E):
+    """Prazo de resgate: cotização (conversão) e pagamento, em dias, da fonte mais recente."""
+    if f.get("tipo") in ("FIIM", "FII") or f.get("cat") in ("ETFs", "FIIs"):
+        return {"bolsa": True, "conv": 0, "pag": 2, "tipo": "úteis", "fonte": "negociação em bolsa (D+2)"}
+    cands = []
+    for nome, x in (("lâmina", L), ("extrato", E)):
+        if x and (x.get("pag_resg") is not None or x.get("conv_resg") is not None):
+            cands.append((x.get("data") or "", nome, x))
+    if not cands:
+        return None
+    data, nome, x = max(cands, key=lambda c: c[0])
+    conv, pag = x.get("conv_resg"), x.get("pag_resg")
+    tipo = (x.get("tipo_dia") or (L or {}).get("tipo_dia") or "").lower()
+    out = {"conv": conv, "pag": max(v for v in (conv, pag) if v is not None),
+           "tipo": "úteis" if "úte" in tipo or "ute" in tipo else "corridos" if "corr" in tipo else None,
+           "fonte": nome + " de " + data[5:7] + "/" + data[:4]}
+    car = (L or {}).get("carencia")
+    if car:
+        out["carencia"] = car
+    if (L or {}).get("conv_apl") is not None:
+        out["conv_apl"] = L["conv_apl"]
+    if (E or {}).get("saida"):
+        out["saida"] = E["saida"]
     return out
 
 
@@ -197,6 +229,9 @@ def main():
             d["cadastro"] = {k: v for k, v in C[i].items() if v is not None}
         if i in F:
             d["fii"] = {k: v for k, v in F[i].items() if v is not None}
+        d["prazo"] = prazo(f, L.get(i), E.get(i))
+        if d["prazo"] is None:
+            del d["prazo"]
         try:
             j = json.load(open(web / "funds" / f"{i}.json"))
             r = resumo_carteira(j)
