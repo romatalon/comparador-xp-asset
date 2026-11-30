@@ -124,9 +124,9 @@
   }
 
   // ------------------------------------------------------------ rotas
-  var GROUPS = { fundos: [['fundos', 'Lista'], ['comparar', 'Comparar']], analises: [['conclusoes', 'Conclusões'], ['carteiras', 'Carteiras'], ['termometro', 'Termômetro']] };
+  var GROUPS = { fundos: [['fundos', 'Lista'], ['comparar', 'Comparar']], analises: [['conclusoes', 'Conclusões'], ['carteiras', 'Carteiras'], ['sobreposicao', 'Sobreposição'], ['correlacao', 'Correlação'], ['termometro', 'Termômetro']] };
   function setNav(r) {
-    var g = r === 'fundos' || r === 'comparar' ? 'fundos' : (r === 'conclusoes' || r === 'carteiras' || r === 'termometro') ? 'analises' : r;
+    var g = r === 'fundos' || r === 'comparar' ? 'fundos' : (r === 'conclusoes' || r === 'carteiras' || r === 'sobreposicao' || r === 'correlacao' || r === 'termometro') ? 'analises' : r;
     document.querySelectorAll('nav.tabs a').forEach(function (a) { if (a.dataset.r === g) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     var lm = document.getElementById('lk-met'); if (lm) { if (r === 'metodologia') lm.setAttribute('aria-current', 'page'); else lm.removeAttribute('aria-current'); }
     var sn = document.getElementById('subnav'); if (!sn) return;
@@ -176,7 +176,9 @@
       if (h === 'comparar') return renderCompare(r.idx0);
       if (h === 'gestora') return renderGestora(idx);
       if (h.indexOf('carteira-') === 0) { setNav('carteiras'); state.cartView = 'fundo'; state.cartFund = h.slice(9); return renderCarteiras(idx); }
-      if (h === 'carteiras') return renderCarteiras(idx);
+      if (h === 'carteiras') { if (state.cartView === 'sobrep' || state.cartView === 'corr') state.cartView = 'consol'; return renderCarteiras(idx); }
+      if (h === 'sobreposicao') { state.cartView = 'sobrep'; return renderCarteiras(idx); }
+      if (h === 'correlacao') { state.cartView = 'corr'; return renderCarteiras(idx); }
       if (h === 'termometro') return renderTermometro(idx);
       if (h === 'metodologia') return renderMetodo(idx);
       if (h === 'conclusoes') return renderConclusoes(idx);
@@ -865,8 +867,9 @@
     app.innerHTML = '<p class="muted">Carregando carteiras…</p>';
     loadCart().then(function (C) {
       var v = state.cartView || 'consol';
-      var head = '<section class="card"><div class="head"><div><h2>Carteiras ativo a ativo</h2><p>Composição mensal declarada à CVM (CDA) de ' + mlabel(C.meses[0]) + ' a ' + mlabel(C.meses[C.meses.length - 1]) + ', com ' + (C.com_cart || C.sobrep.ids).length + ' fundos. Fundos que investem em outros fundos da casa são abertos até o ativo final. A sobreposição usa ' + mlabel(C.mes_ref) + ', o último mês em que quase todos os fundos já revelaram as posições confidenciais.</p></div></div>' +
-        chipRow('data-cv', [['consol', 'Toda a gestora'], ['fundo', 'Por fundo'], ['sobrep', 'Sobreposição'], ['corr', 'Correlação']], v, 'Visão') + (v !== 'fundo' ? fselCtrl(idx, C) : '') + '</section><div id="cart-body"></div>';
+      var sc = v === 'sobrep' || v === 'corr';
+      var head = '<section class="card"><div class="head"><div><h2>' + (v === 'sobrep' ? 'Sobreposição de carteiras' : v === 'corr' ? 'Correlação entre fundos' : 'Carteiras ativo a ativo') + '</h2><p>Composição mensal declarada à CVM (CDA) de ' + mlabel(C.meses[0]) + ' a ' + mlabel(C.meses[C.meses.length - 1]) + ', com ' + (C.com_cart || C.sobrep.ids).length + ' fundos. Fundos que investem em outros fundos da casa são abertos até o ativo final. A sobreposição usa ' + mlabel(C.mes_ref) + ', o último mês em que quase todos os fundos já revelaram as posições confidenciais.</p></div></div>' +
+        (sc ? '' : chipRow('data-cv', [['consol', 'Toda a gestora'], ['fundo', 'Por fundo']], v, 'Visão')) + (v !== 'fundo' ? fselCtrl(idx, C) : '') + '</section><div id="cart-body"></div>';
       app.innerHTML = head;
       if (v !== 'fundo') bindFsel(idx, C);
       app.querySelectorAll('[data-cv]').forEach(function (b) { b.addEventListener('click', function () { state.cartView = b.dataset.cv; disposeCharts(); renderCarteiras(idx); }); });
@@ -1418,7 +1421,7 @@
           '<div class="chart" id="cp-ch"></div><div class="chart short" id="cp-rc"></div>' : '<p class="muted">Escolha dois fundos com correlação calculada.</p>');
       document.getElementById('cpa').addEventListener('change', function (e) { state.pairA = e.target.value; drawCPair(); });
       document.getElementById('cpb').addEventListener('change', function (e) { state.pairB = e.target.value; drawCPair(); });
-      var lk = document.getElementById('cp-sob'); if (lk) lk.addEventListener('click', function (e) { e.preventDefault(); state.cartView = 'sobrep'; disposeCharts(); renderCarteiras(idx); });
+      var lk = document.getElementById('cp-sob'); if (lk) lk.addEventListener('click', function (e) { e.preventDefault(); location.hash = 'sobreposicao'; });
       if (ia < 0 || ib < 0) return;
       var A0 = state.pairA, B0 = state.pairB;
       Promise.all([loadFund(A0), loadFund(B0)]).then(function (r) {
@@ -1796,7 +1799,7 @@
         '<div class="grid2">' +
         card('Patrimônio', '', 'emb-pl') + card('Cotistas', 'Em previdência o cotista é a seguradora.', 'emb-cot') + '</div>';
       H.innerHTML = html;
-      var lk = document.getElementById('emb-sob'); if (lk) lk.addEventListener('click', function (e) { e.preventDefault(); state.cartView = 'sobrep'; state.pairA = ia; state.pairB = ib; state.fsel = []; location.hash = 'carteiras'; });
+      var lk = document.getElementById('emb-sob'); if (lk) lk.addEventListener('click', function (e) { e.preventDefault(); state.cartView = 'sobrep'; state.pairA = ia; state.pairB = ib; state.fsel = []; location.hash = 'sobreposicao'; });
       // datas comuns
       var mb = {}; Bf.s.d.forEach(function (d, i) { mb[d] = i; });
       var ds = [], xa = [], xb = [];

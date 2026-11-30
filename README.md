@@ -9,7 +9,8 @@ custos e receita estimada da gestora. Só usa dados públicos e gratuitos.
 
 ## O que tem no app
 
-Menu: Visão geral, Fundos (Lista e Comparar), Análises (Conclusões, Carteiras, Termômetro) e Receita da gestora;
+Menu: Visão geral, Fundos (Lista e Comparar), Análises (Conclusões, Carteiras, Sobreposição, Correlação, Termômetro)
+e Receita da gestora;
 Metodologia fica no link ao lado da busca. A busca no topo leva a qualquer fundo de qualquer aba. Toda tabela tem um
 botão "Baixar CSV" (separador ponto e vírgula).
 
