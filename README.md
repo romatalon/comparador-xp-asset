@@ -12,9 +12,14 @@ custos e receita estimada da gestora. Só usa dados públicos e gratuitos.
 - **Visão geral:** patrimônio por categoria ao longo do tempo, captação líquida mensal, receita estimada mensal
   (administração e performance), mapa do patrimônio, custo contra resultado, risco contra retorno, quem bateu o
   benchmark, maiores geradores de receita.
-- **Fundos:** tabela filtrável e ordenável (patrimônio, taxas, retornos, volatilidade, pior queda, Sharpe, captação,
+- **Conclusões:** leituras automáticas recalculadas a cada atualização: fundos com a mesma proposta e riscos muito
+  diferentes, fundos com muita carteira em comum, mesma carteira com taxa diferente, fundos abaixo do benchmark em
+  12 e 36 meses, mais risco que o CDI com menos retorno, taxa alta sem resultado, estratégias diferentes que andam
+  juntas, para onde vai o dinheiro, receita concentrada, fundos pequenos demais e o melhor risco-retorno por categoria.
+- **Fundos:** descrição curta de cada produto e busca também pela descrição; tabela filtrável e ordenável (patrimônio, taxas, retornos, volatilidade, pior queda, Sharpe, captação,
   receita estimada).
-- **Página de cada fundo:** cota base 100 contra benchmark e CDI com zoom e períodos (1, 2, 3, 5 anos, tudo), retorno por
+- **Página de cada fundo:** "Sobre o fundo" (objetivo e política da lâmina, público, classe de risco, aplicação
+  mínima, prazos de resgate, limites, classificação ANBIMA), cota base 100 contra benchmark e CDI com zoom e períodos (1, 2, 3, 5 anos, tudo), retorno por
   janela, drawdown, retorno móvel de 12 meses, volatilidade móvel, retorno anual, diferença mensal contra o benchmark,
   patrimônio e cotistas, captação mensal, receita estimada mensal, dividend yield (FIIs), mapa de calor mês a mês e ficha.
 - **Comparar:** até 6 produtos e qualquer índice, lado a lado.
@@ -25,7 +30,11 @@ custos e receita estimada da gestora. Só usa dados públicos e gratuitos.
   subcategoria e categoria do fundo, ativos que mais somaram e tiraram), por fundo (composição, mapa ativo a ativo,
   permanência ponderada pelo tempo, alfa por ativo/tipo/subcategoria contra o benchmark do fundo), sobreposição
   (mapa, comparação de dois fundos, pares parecidos, grupos de fundos com a mesma carteira) e correlação (mapa
-  agrupado, pares que andam juntos com carteiras diferentes, pares que se compensam).
+  agrupado, pares que andam juntos com carteiras diferentes, pares que se compensam). Filtro de fundos: escolha de 2 a
+  60 fundos para somar as carteiras deles, ver quem tem cada ativo e restringir sobreposição e correlação a eles.
+- **Filtro de período** (barra no topo): vale para as linhas do tempo da visão geral e da receita, para as carteiras,
+  para a sobreposição (fim de ano mais próximo do fim do período, ou o mês de referência) e para a correlação
+  (semanas do período; a série de cotas começa em 2021). Retornos de 12/36 meses e taxas seguem nas janelas fixas.
 - **Termômetro:** nota de aceitação (cotistas e captação, CVM) e de atenção (volume em bolsa de ETFs e FIIs, e
   Google Trends se houver CSV exportado à mão), ranking, aceitação contra desempenho e séries por produto.
 - **Metodologia e exclusões:** fontes, fórmulas e a lista completa do que ficou de fora, fundo a fundo.
@@ -176,7 +185,15 @@ python baixar.py /tmp/dados_xp            # ~800 MB, CVM dados abertos
 python build.py --raw /tmp/dados_xp --out ../web/data
 python carteiras.py --raw /tmp/dados_xp --web ../web/data    # depois do build; apague cda_xp.parquet para reler a CDA
 python termometro.py --raw /tmp/dados_xp --web ../web/data
+python espelhos.py --web ../web/data          # opcional, já roda dentro de carteiras.py
+python historico.py --web ../web/data         # retornos semanais e sobreposição por fim de ano (filtros)
+python descricoes.py --raw /tmp/dados_xp --web ../web/data   # lâminas baixadas por baixar.py
 ```
+
+Descrições: a CVM publica as lâminas em `FI/DOC/LAMINA/DADOS/lamina_fi_AAAAMM.zip`. Depois da Resolução 175 (out/2024)
+quase nenhuma classe da XP aparece nesses arquivos, por isso o pipeline usa a última lâmina de cada fundo (a maioria de
+set/2024) e, para quem não tem lâmina (cerca de metade), monta um resumo com a classificação ANBIMA do cadastro e a
+última carteira, marcado como gerado.
 
 Depois publique a pasta `web/` (é um site estático: `index.html`, `app.js` e `data/`). Para testar localmente:
 `python -m http.server` dentro de `web/`. O `index.html` é um fragmento (o publicador de Artifacts adiciona o
@@ -196,9 +213,13 @@ pipeline/
   cda.py          lê e normaliza as carteiras mensais (CDA)
   carteiras.py    pesos, permanência, alfa, sobreposição e correlação (data/carteiras.json e campo cart dos fundos)
   termometro.py   termômetro de aceitação e atenção (data/termometro.json)
+  espelhos.py     previdências que replicam um fundo aberto (modo "juntar")
+  historico.py    retornos semanais e sobreposição por fim de ano (data/historico.json)
+  descricoes.py   descrição de cada produto: lâmina, extrato, cadastro, informe de FII (data/descricoes.json)
 web/
   index.html, app.js (ECharts 5.5)
-  data/index.json, data/carteiras.json, data/termometro.json, data/funds/<CNPJ>.json
+  data/index.json, data/carteiras.json, data/termometro.json, data/historico.json, data/descricoes.json,
+  data/funds/<CNPJ>.json
 ```
 
 ## Limitações conhecidas

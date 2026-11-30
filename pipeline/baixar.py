@@ -36,6 +36,9 @@ def main(raw, ano0=2021):
     for y in range(hoje.year - 2, hoje.year + 1):
         for m in (1, 4, 7, 10):
             get(f"{CVM}/FI/DOC/LAMINA/DADOS/lamina_fi_{y}{m:02d}.zip", raw / "lam" / f"lamina_fi_{y}{m:02d}.zip")
+    # descrições: a última lâmina antes da Resolução 175 (set/2024) cobre a maioria dos fundos da casa
+    for ym in ("202406", "202409"):
+        get(f"{CVM}/FI/DOC/LAMINA/DADOS/lamina_fi_{ym}.zip", raw / "lam" / f"lamina_fi_{ym}.zip")
     # carteiras mensais (CDA) desde 2019, para a aba Carteiras: até 2022 a CVM publica um arquivo por ano (HIST)
     for y in range(2019, 2023):
         get(f"{CVM}/FI/DOC/CDA/DADOS/HIST/cda_fi_{y}.zip", raw / "cda_hist" / f"cda_fi_{y}.zip")

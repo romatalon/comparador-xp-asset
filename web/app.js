@@ -7,8 +7,10 @@
     if (saved.sharePerf != null) state.sharePerf = saved.sharePerf;
     if (Array.isArray(saved.cmp)) state.cmp = saved.cmp.slice(0, 6);
     if (saved.prevMode) state.prevMode = saved.prevMode;
+    if (saved.per && saved.per.de) state.per = saved.per;
+    if (Array.isArray(saved.fsel)) state.fsel = saved.fsel.slice(0, 60);
   } catch (e) { /* sem armazenamento */ }
-  function savePrefs() { try { localStorage.setItem('xpa-prefs', JSON.stringify({ shareAdm: state.shareAdm, sharePerf: state.sharePerf, cmp: state.cmp, prevMode: state.prevMode })); } catch (e) { } }
+  function savePrefs() { try { localStorage.setItem('xpa-prefs', JSON.stringify({ shareAdm: state.shareAdm, sharePerf: state.sharePerf, cmp: state.cmp, prevMode: state.prevMode, per: state.per, fsel: state.fsel })); } catch (e) { } }
 
   var CATS = ['Renda fixa', 'Multimercado', 'Ações', 'Previdência', 'ETFs', 'FIIs', 'Cambial', 'Ações (FGTS)', 'Outros'];
   var MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -126,9 +128,10 @@
     disposeCharts();
     var h = (location.hash || '#visao').slice(1);
     var mode = state.prevMode || 'incluir';
-    loadIdx().then(function (idx0) { return (mode === 'juntar' ? loadCart() : Promise.resolve(null)).then(function (C) { return { idx0: idx0, idx: viewIdx(idx0, C) }; }); }).then(function (r) {
+    loadIdx().then(function (idx0) { return (mode === 'juntar' ? loadCart() : Promise.resolve(null)).then(function (C) { return { idx0: idx0, idx: perIdx(viewIdx(idx0, C)) }; }); }).then(function (r) {
       var idx = r.idx;
       prevBar();
+      perBar(r.idx0, h);
       document.getElementById('asof').textContent = idx.fundos.length + ' produtos da XP Asset · dados até ' + dbr(idx.ultima_data) + ' · gerado em ' + idx.gerado_em.replace(/(\d{4})-(\d\d)-(\d\d)/, '$3/$2/$1');
       if (h.indexOf('fundo-') === 0) { setNav('fundos'); return renderFund(h.slice(6)); }
       setNav(h);
@@ -139,6 +142,7 @@
       if (h === 'carteiras') return renderCarteiras(idx);
       if (h === 'termometro') return renderTermometro(idx);
       if (h === 'metodologia') return renderMetodo(idx);
+      if (h === 'conclusoes') return renderConclusoes(idx);
       setNav('visao');
       return renderOverview(idx);
     }).catch(function (e) { app.innerHTML = '<div class="card"><h3>Não consegui carregar os dados</h3><p class="muted">' + esc(e.message) + '. Recarregue a página.</p></div>'; });
@@ -187,6 +191,54 @@
     }
     v.agregados = A;
     return v;
+  }
+  function perIdx(idx) {
+    if (perAll()) return idx;
+    var v = Object.assign({}, idx), A = Object.assign({}, idx.agregados);
+    [['rev_m', ['rev_cat']], ['pl_m', ['pl_cat', 'pl_fundo']], ['fl_m', ['fl_cat']], ['bench_d', ['bench']]].forEach(function (g) {
+      var ms = A[g[0]]; if (!ms) return;
+      var r = mrange(ms), n = ms.length;
+      A[g[0]] = ms.slice(r[0], r[1] + 1);
+      g[1].forEach(function (k) { if (A[k]) A[k] = sliceTree(A[k], n, r[0], r[1]); });
+    });
+    v.agregados = A;
+    return v;
+  }
+
+  // ------------------------------------------------------------ período (vale para as linhas do tempo, carteiras, sobreposição e correlação)
+  function perRange() { var p = state.per || {}; return { de: p.de || '2019-01', ate: p.ate || '9999-12' }; }
+  function perAll() { var p = perRange(); return p.de <= '2019-01' && p.ate >= '9999'; }
+  function mrange(ms) {
+    var p = perRange(), i0 = 0, i1 = ms.length - 1;
+    while (i0 < ms.length && ms[i0].slice(0, 7) < p.de) i0++;
+    while (i1 >= 0 && ms[i1].slice(0, 7) > p.ate) i1--;
+    if (i1 < i0) { i0 = 0; i1 = ms.length - 1; }
+    return [i0, i1];
+  }
+  function sliceTree(o, n, i0, i1) {
+    if (Array.isArray(o)) return o.length === n ? o.slice(i0, i1 + 1) : o;
+    if (o && typeof o === 'object') { var r = {}; Object.keys(o).forEach(function (k) { r[k] = sliceTree(o[k], n, i0, i1); }); return r; }
+    return o;
+  }
+  function addM(ym, k) { var y = +ym.slice(0, 4), m = +ym.slice(5) - 1 + k; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return y + '-' + String(m + 1).padStart(2, '0'); }
+  function perLabel() { var p = perRange(); return perAll() ? 'todo o histórico' : mlabel(p.de) + ' a ' + (p.ate >= '9999' ? 'hoje' : mlabel(p.ate)); }
+  function perBar(idx, h) {
+    var el = document.getElementById('perbar');
+    if (!el) { el = document.createElement('div'); el.id = 'perbar'; el.className = 'controls'; var b = document.getElementById('prevbar'); b.parentNode.insertBefore(el, b.nextSibling); }
+    if (h.indexOf('fundo-') === 0 || h === 'comparar' || h === 'metodologia') { el.style.display = 'none'; return; }
+    el.style.display = '';
+    var fim = idx.ultima_data.slice(0, 7), ms = [], m = '2019-01';
+    while (m <= fim) { ms.push(m); m = addM(m, 1); }
+    var p = perRange(), ate = p.ate >= '9999' ? fim : p.ate;
+    var q = perAll() ? 'all' : p.ate >= '9999' ? ({ 11: '12', 35: '36', 59: '60' })[(+fim.slice(0, 4) - +p.de.slice(0, 4)) * 12 + (+fim.slice(5) - +p.de.slice(5))] || '' : '';
+    function opts(cur) { return ms.map(function (x) { return '<option value="' + x + '"' + (x === cur ? ' selected' : '') + '>' + mlabel(x) + '</option>'; }).join(''); }
+    el.innerHTML = '<span class="small muted" style="font-weight:600">Período:</span>' + chipRow('data-pq', [['12', '12 meses'], ['36', '3 anos'], ['60', '5 anos'], ['all', 'Desde 2019']], q, 'Período') +
+      '<label class="small muted">de <select id="per-de">' + opts(p.de < ms[0] ? ms[0] : p.de) + '</select></label><label class="small muted">a <select id="per-ate">' + opts(ate) + '</select></label>' +
+      '<span class="small muted">Vale para as linhas do tempo, as carteiras, a sobreposição (fim do período) e a correlação (semanas do período). Retornos de 12 e 36 meses e taxas seguem nas janelas fixas.</span>';
+    function set(de, at) { if (at < de) { var t = de; de = at; at = t; } state.per = { de: de, ate: at >= fim ? '9999-12' : at }; savePrefs(); route(); }
+    el.querySelectorAll('[data-pq]').forEach(function (b) { b.addEventListener('click', function () { var k = b.dataset.pq; if (k === 'all') set('2019-01', fim); else set(addM(fim, -(+k - 1)), fim); }); });
+    document.getElementById('per-de').addEventListener('change', function (e) { set(e.target.value, document.getElementById('per-ate').value); });
+    document.getElementById('per-ate').addEventListener('change', function (e) { set(document.getElementById('per-de').value, e.target.value); });
   }
 
   function sliders(onchange) {
@@ -401,22 +453,24 @@
   function val(f, k) { if (k === 'exc') return f.r_12m != null && f.b_12m != null ? f.r_12m - f.b_12m : null; if (k === 'rev') return bruto(rev12(f)); if (k === 'nome') return fundName(f); return f[k]; }
   function renderList(idx) {
     var F = idx.fundos;
+    if (!state.desc) { loadDesc().then(function () { if ((location.hash || '').slice(1) === 'fundos') renderList(idx); }); }
+    var D = state.desc || {};
     var counts = {}; F.forEach(function (f) { counts[f.cat] = (counts[f.cat] || 0) + 1; });
     var cats = ['Todas'].concat(CATS.filter(function (c) { return counts[c]; }));
     var html = '<section class="card"><div class="head"><div><h2>Fundos e ETFs</h2><p>Clique no nome para ver a linha do tempo e todos os gráficos. Marque até 6 para comparar.</p></div></div>' +
       '<div class="chips" role="group" aria-label="Categoria">' + cats.map(function (c) { return '<button class="chip" data-cat="' + esc(c) + '" aria-pressed="' + (state.cat === c) + '">' + esc(c) + (c === 'Todas' ? ' (' + F.length + ')' : ' (' + counts[c] + ')') + '</button>'; }).join('') + '</div>' +
-      '<div class="controls"><input id="q" type="search" placeholder="Buscar por nome, ticker ou CNPJ" value="' + esc(state.q) + '" aria-label="Buscar"><span class="legend-note" id="cnt"></span><a class="btn" href="#comparar" id="go-cmp">Comparar selecionados (' + state.cmp.length + ')</a></div>' +
+      '<div class="controls"><input id="q" type="search" placeholder="Buscar por nome, ticker, CNPJ ou descrição" value="' + esc(state.q) + '" aria-label="Buscar"><span class="legend-note" id="cnt"></span><a class="btn" href="#comparar" id="go-cmp">Comparar selecionados (' + state.cmp.length + ')</a></div>' +
       '<div class="scroll"><table><thead><tr><th></th>' + COLS.map(function (c) { return '<th class="sort' + (c[2] ? ' num' : '') + '" data-k="' + c[0] + '">' + c[1] + (state.sort === c[0] ? (state.dir < 0 ? ' ↓' : ' ↑') : '') + '</th>'; }).join('') + '</tr></thead><tbody id="tb"></tbody></table></div></section>';
     app.innerHTML = html;
     function draw() {
       var q = state.q.toLowerCase();
-      var rows = F.filter(function (f) { return (state.cat === 'Todas' || f.cat === state.cat) && (!q || (f.nome + ' ' + (f.ticker || '') + ' ' + f.cnpj + ' ' + f.sub).toLowerCase().indexOf(q) >= 0); });
+      var rows = F.filter(function (f) { return (state.cat === 'Todas' || f.cat === state.cat) && (!q || (f.nome + ' ' + (f.ticker || '') + ' ' + f.cnpj + ' ' + f.sub + ' ' + ((D[f.id] || {}).curta || '')).toLowerCase().indexOf(q) >= 0); });
       rows.sort(function (a, b) { var x = val(a, state.sort), y = val(b, state.sort); if (x == null) return 1; if (y == null) return -1; return (x > y ? 1 : x < y ? -1 : 0) * state.dir; });
       document.getElementById('cnt').textContent = rows.length + ' produtos';
       document.getElementById('tb').innerHTML = rows.map(function (f) {
         var exc = val(f, 'exc'), r = rev12(f);
         return '<tr><td><input type="checkbox" aria-label="Comparar" data-id="' + f.id + '"' + (state.cmp.indexOf(f.id) >= 0 ? ' checked' : '') + '></td>' +
-          '<td><a class="fname" href="#fundo-' + f.id + '">' + esc(fundName(f)) + '<span class="fsub">' + esc(f.cat + ' · ' + f.sub) + (f.prev ? ' · previdência' : '') + ' · ' + esc(f.bench_nome) + (f.espelhos ? ' · inclui ' + f.espelhos.length + ' previdência' + (f.espelhos.length > 1 ? 's' : '') + ' espelho (' + brl(f.pl_proprio) + ' no próprio fundo)' : '') + '</span></a></td>' +
+          '<td><a class="fname" href="#fundo-' + f.id + '">' + esc(fundName(f)) + '<span class="fsub">' + esc(f.cat + ' · ' + f.sub) + (f.prev ? ' · previdência' : '') + ' · ' + esc(f.bench_nome) + (f.espelhos ? ' · inclui ' + f.espelhos.length + ' previdência' + (f.espelhos.length > 1 ? 's' : '') + ' espelho (' + brl(f.pl_proprio) + ' no próprio fundo)' : '') + '</span></a>' + ((D[f.id] || {}).curta ? '<span class="fdesc">' + esc(trunc(D[f.id].curta, 170)) + '</span>' : '') + '</td>' +
           '<td class="num">' + brl(f.pl) + '</td><td class="num">' + (f.adm == null ? '<span class="muted">n/d</span>' : f.adm.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%') + '</td><td class="num">' + (f.perf ? f.perf.toLocaleString('pt-BR') + '%' : f.perf === 0 ? '0' : '—') + '</td>' +
           '<td class="num ' + tone(f.r_12m) + '">' + spct(f.r_12m) + '</td><td class="num">' + spct(f.b_12m) + '</td><td class="num ' + tone(exc) + '">' + pp(exc) + '</td>' +
           '<td class="num ' + tone(f.r_36m) + '">' + spct(f.r_36m) + '</td><td class="num">' + pct(f.vol_12m) + '</td><td class="num neg">' + pct(f.mdd) + '</td><td class="num">' + (f.sharpe_12m == null ? '—' : f.sharpe_12m.toLocaleString('pt-BR', { maximumFractionDigits: 2 })) + '</td>' +
@@ -440,12 +494,12 @@
   // ------------------------------------------------------------ página do fundo
   function renderFund(id) {
     app.innerHTML = '<p class="muted">Carregando o fundo…</p>';
-    loadFund(id).then(function (f) {
-      var s = f.s, r = rev12(f);
+    Promise.all([loadFund(id), loadDesc()]).then(function (rr) {
+      var f = rr[0], s = f.s, r = rev12(f), D = rr[1][id] || {};
       var periods = [['12', '1 ano'], ['24', '2 anos'], ['36', '3 anos'], ['60', '5 anos'], ['all', 'Tudo']];
       var badges = '<span class="badge acc">' + esc(f.cat) + '</span><span class="badge">' + esc(f.sub) + '</span>' + (f.prev ? '<span class="badge">Previdência</span>' : '') + (f.ticker ? '<span class="badge">' + esc(f.ticker) + '</span>' : '') + (f.publico ? '<span class="badge">' + esc(f.publico) + '</span>' : '') + '<span class="badge">' + esc(f.gestor) + '</span>';
       var html = '<section class="card"><div class="head"><div><p class="small"><a href="#fundos">← Fundos</a></p><h2>' + esc(fundName(f)) + '</h2><p class="small muted">' + esc(f.nome) + ' · CNPJ ' + esc(f.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')) + '</p>' + (f.cart ? '<p class="small"><a href="#carteira-' + f.id + '">Ver a carteira ativo a ativo →</a></p>' : '') + '</div>' +
-        '<label class="btn" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="add-cmp"' + (state.cmp.indexOf(f.id) >= 0 ? ' checked' : '') + '> Comparar</label></div><div>' + badges + '</div></section>';
+        '<label class="btn" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="add-cmp"' + (state.cmp.indexOf(f.id) >= 0 ? ' checked' : '') + '> Comparar</label></div><div>' + badges + '</div></section>' + sobreFundo(f, D);
       html += '<div class="kpis">' +
         kpi('Retorno 12 meses', '<span class="' + tone(f.r_12m) + '">' + spct(f.r_12m) + '</span>', esc(f.bench_nome) + ': ' + spct(f.b_12m) + (f.pct_cdi_12m != null && f.bench === 'CDI' ? ' · ' + pct(f.pct_cdi_12m, 0) + ' do CDI' : ' · CDI ' + spct(f.c_12m))) +
         kpi('Patrimônio', brl(f.pl), f.pl_12m_atras ? 'há 12 meses: ' + brl(f.pl_12m_atras) : (f.tipo === 'FIIM' ? 'último informado no cadastro da CVM' : '—')) +
@@ -522,6 +576,36 @@
       if (s.dy) mk('ch-dy', { xAxis: { type: 'category', data: s.dy_m.map(mlabel) }, yAxis: { type: 'value', axisLabel: { formatter: function (v) { return v.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%'; } } }, tooltip: { valueFormatter: function (v) { return v == null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%'; } }, series: [{ name: 'Dividend yield do mês', type: 'bar', color: css('--c6'), data: s.dy }] });
       document.getElementById('heat').innerHTML = heatmap(mf, mb, yearly(s.d, s.cota), yb);
     }).catch(function (e) { app.innerHTML = '<div class="card"><h3>Fundo não encontrado</h3><p class="muted">' + esc(e.message) + '</p><p><a href="#fundos">Voltar para a lista</a></p></div>'; });
+  }
+  function sobreFundo(f, D) {
+    var L = D.lamina || {}, E = D.extrato || {}, K = D.cadastro || {}, X = D.fii || {};
+    if (!Object.keys(D).length) return '';
+    function dias(c, p) { if (c == null && p == null) return null; return 'cota em D+' + (c || 0) + ', pagamento em D+' + (p || 0); }
+    var riscoV = L.risco ? Math.round(L.risco) : null;
+    var linhas = [];
+    function add(k, v) { if (v != null && v !== '') linhas.push(dl(k, v)); }
+    add('Classificação ANBIMA', K.anbima || E.anbima);
+    add('Classe CVM', K.classe);
+    add('Indicador de desempenho', K.indicador);
+    add('Público', L.publico || E.publico || K.publico || X.publico);
+    add('Gestão', E.gestao ? E.gestao.toLowerCase() : X.gestao);
+    add('Mandato e segmento (FII)', [X.mandato, X.segmento].filter(Boolean).join(' · '));
+    add('Aplicação mínima', (L.aplic_min || E.aplic_min) ? brl(L.aplic_min || E.aplic_min) : null);
+    add('Resgate', dias(L.conv_resg != null ? L.conv_resg : E.conv_resg, L.pag_resg != null ? L.pag_resg : E.pag_resg));
+    if (L.lim_ext != null || L.lim_cp != null || L.lim_alav != null) add('Limites do regulamento', [L.lim_ext != null ? 'exterior até ' + num(L.lim_ext) + '%' : null, L.lim_cp != null ? 'crédito privado até ' + num(L.lim_cp) + '%' : null, L.lim_alav != null ? 'alavancagem até ' + num(L.lim_alav) + '%' : null].filter(Boolean).join(' · '));
+    add('Pode perder mais que o patrimônio', L.risco_perda ? 'sim, segundo a lâmina' : null);
+    add('Derivativos', E.derivativos);
+    add('Tributação de longo prazo', K.tributacao === 'S' ? 'sim' : K.tributacao === 'N' ? 'não' : null);
+    add('ESG', K.esg === 'S' ? 'sim' : null);
+    add('Restrições', L.restricoes);
+    var fontes = [L.data ? 'lâmina de ' + dbr(L.data.slice(0, 7)) : null, E.data ? 'extrato de ' + dbr(E.data.slice(0, 7)) : null, X.data ? 'informe do FII de ' + dbr(X.data.slice(0, 7)) : null, K.anbima || K.classe ? 'cadastro da CVM' : null].filter(Boolean);
+    var nota = D.curta_gerada ? '. Este fundo não tem lâmina nos dados abertos da CVM (a CVM deixou de publicar a maioria depois da Resolução 175, em out/2024); o resumo foi montado com a classificação e a última carteira.' : (L.data && L.data < '2025' ? '. A lâmina mais recente nos dados abertos é anterior à Resolução 175; objetivo e política costumam não mudar, mas vale conferir no site da gestora.' : '');
+    return '<section class="card"><div class="head"><div><h3>Sobre o fundo</h3><p>' + esc(L.objetivo || D.curta || '') + '</p></div>' +
+      (riscoV ? '<div class="small muted" title="Classe de risco informada pelo administrador na lâmina, de 1 (menor) a 5 (maior)">Risco ' + riscoV + ' de 5 <span class="risk">' + [1, 2, 3, 4, 5].map(function (i) { return '<i class="' + (i <= riscoV ? 'on' : '') + '"></i>'; }).join('') + '</span></div>' : '') + '</div>' +
+      (L.politica ? '<p class="small"><b>Política de investimento:</b> ' + esc(L.politica) + '</p>' : '') +
+      (D.carteira && L.objetivo ? '<p class="small">' + esc(D.carteira) + '</p>' : '') +
+      (linhas.length ? '<dl class="dl">' + linhas.join('') + '</dl>' : '') +
+      '<p class="small muted">Fonte: ' + esc(fontes.join(', ') || 'carteira declarada à CVM') + esc(nota) + '</p></section>';
   }
   function dl(k, v) { return '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>'; }
   function heatmap(mf, mb, yf, yb) {
@@ -650,6 +734,8 @@
   var ACATS = ['Títulos públicos', 'Compromissadas', 'Títulos bancários', 'Crédito privado', 'Crédito estruturado', 'Cotas de fundos', 'Ações', 'BDRs', 'Exterior', 'Derivativos', 'Caixa e outros'];
   function acatColor(c) { var i = ACATS.indexOf(c); return palette()[i < 0 ? 8 : i % 9]; }
   function loadCart() { return state.cart ? Promise.resolve(state.cart) : getJSON('data/carteiras.json').then(function (d) { state.cart = d; return d; }); }
+  function loadDesc() { return state.desc ? Promise.resolve(state.desc) : getJSON('data/descricoes.json').then(function (d) { state.desc = d; return d; }).catch(function () { state.desc = {}; return {}; }); }
+  function loadHist() { return state.hist ? Promise.resolve(state.hist) : getJSON('data/historico.json').then(function (d) { state.hist = d; return d; }); }
   function loadTerm() { return state.term ? Promise.resolve(state.term) : getJSON('data/termometro.json').then(function (d) { state.term = d; return d; }); }
   function fById(idx, id) { return idx.fundos.find(function (f) { return f.id === id; }); }
   function an(n) {
@@ -671,19 +757,139 @@
     loadCart().then(function (C) {
       var v = state.cartView || 'consol';
       var head = '<section class="card"><div class="head"><div><h2>Carteiras ativo a ativo</h2><p>Composição mensal declarada à CVM (CDA) de ' + mlabel(C.meses[0]) + ' a ' + mlabel(C.meses[C.meses.length - 1]) + ', com ' + (C.com_cart || C.sobrep.ids).length + ' fundos. Fundos que investem em outros fundos da casa são abertos até o ativo final. A sobreposição usa ' + mlabel(C.mes_ref) + ', o último mês em que quase todos os fundos já revelaram as posições confidenciais.</p></div></div>' +
-        chipRow('data-cv', [['consol', 'Toda a gestora'], ['fundo', 'Por fundo'], ['sobrep', 'Sobreposição'], ['corr', 'Correlação']], v, 'Visão') + '</section><div id="cart-body"></div>';
+        chipRow('data-cv', [['consol', 'Toda a gestora'], ['fundo', 'Por fundo'], ['sobrep', 'Sobreposição'], ['corr', 'Correlação']], v, 'Visão') + (v !== 'fundo' ? fselCtrl(idx, C) : '') + '</section><div id="cart-body"></div>';
       app.innerHTML = head;
+      if (v !== 'fundo') bindFsel(idx, C);
       app.querySelectorAll('[data-cv]').forEach(function (b) { b.addEventListener('click', function () { state.cartView = b.dataset.cv; disposeCharts(); renderCarteiras(idx); }); });
       var body = document.getElementById('cart-body');
       if (v === 'fundo') return cartFundo(idx, C, body);
       if (v === 'sobrep') return cartSobrep(idx, C, body);
       if (v === 'corr') return cartCorr(idx, C, body);
+      if (fselOn(idx)) return cartSel(idx, C, body);
       return cartConsol(idx, C, body);
     }).catch(function (e) { app.innerHTML = '<div class="card"><h3>Não consegui carregar as carteiras</h3><p class="muted">' + esc(e.message) + '</p></div>'; });
   }
 
+  // ---------------- escolha de fundos (vale para toda a gestora, sobreposição e correlação)
+  function fselOn(idx) { return (state.fsel || []).filter(function (i) { return fById(idx, i); }).length > 0; }
+  function fselIds(idx) { return (state.fsel || []).filter(function (i) { return fById(idx, i); }); }
+  function fselCtrl(idx, C) {
+    var sel = fselIds(idx);
+    var nomes = sel.map(function (i) { return trunc(fundName(fById(idx, i)), 28); });
+    return '<details class="fsel" id="fsel"' + (state.fselOpen ? ' open' : '') + '><summary><b>Fundos analisados:</b> ' + (sel.length ? sel.length + ' escolhidos (' + esc(nomes.slice(0, 3).join(', ')) + (sel.length > 3 ? '…' : '') + ')' : 'todos (os mapas mostram os maiores do filtro)') + '</summary>' +
+      '<div class="controls"><input type="search" id="fsel-q" placeholder="Buscar fundo pelo nome" aria-label="Buscar fundo" style="flex:1;min-width:0">' +
+      '<button class="chip" id="fsel-ok">Aplicar</button><button class="chip" id="fsel-clear">Limpar (todos)</button></div>' +
+      '<p class="small muted">Marque de 2 a 60 fundos. Toda a gestora vira a soma dos escolhidos; sobreposição e correlação mostram só eles. Clique no nome da categoria para marcar todos dela.</p>' +
+      '<div id="fsel-list" style="max-height:360px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:6px 10px"></div></details>';
+  }
+  function bindFsel(idx, C) {
+    var det = document.getElementById('fsel'); if (!det) return;
+    det.addEventListener('toggle', function () { state.fselOpen = det.open; });
+    var uni = (C.com_cart || C.sobrep.ids).concat(C.corr.ids).filter(function (i, k, a) { return a.indexOf(i) === k && fById(idx, i); });
+    var chk = {}; fselIds(idx).forEach(function (i) { chk[i] = 1; });
+    function draw() {
+      var q = (document.getElementById('fsel-q').value || '').toLowerCase(), D = state.desc || {};
+      var html = '';
+      CATS.forEach(function (c) {
+        var fs = uni.map(function (i) { return fById(idx, i); }).filter(function (f) { return f.cat === c && (!q || (f.nome + ' ' + (f.ticker || '') + ' ' + ((D[f.id] || {}).curta || '')).toLowerCase().indexOf(q) >= 0); }).sort(function (a, b) { return (b.pl || 0) - (a.pl || 0); });
+        if (!fs.length) return;
+        html += '<div class="small" style="margin:8px 0 2px"><a href="#" data-fcat="' + esc(c) + '"><b>' + esc(c) + '</b></a> <span class="muted">(' + fs.length + ')</span></div>' +
+          fs.map(function (f) { return '<label class="small" style="display:block;padding:2px 0"><input type="checkbox" data-fs="' + f.id + '"' + (chk[f.id] ? ' checked' : '') + '> ' + esc(trunc(fundName(f), 70)) + ' <span class="muted">· ' + brl(f.pl) + '</span></label>'; }).join('');
+      });
+      document.getElementById('fsel-list').innerHTML = html || '<p class="muted small">Nenhum fundo encontrado.</p>';
+    }
+    draw();
+    document.getElementById('fsel-q').addEventListener('input', draw);
+    document.getElementById('fsel-list').addEventListener('change', function (e) { var id = e.target.dataset.fs; if (!id) return; if (e.target.checked) chk[id] = 1; else delete chk[id]; });
+    document.getElementById('fsel-list').addEventListener('click', function (e) {
+      var a = e.target.closest('[data-fcat]'); if (!a) return; e.preventDefault();
+      var boxes = Array.prototype.slice.call(document.querySelectorAll('#fsel-list [data-fs]')).filter(function (b) { return fById(idx, b.dataset.fs).cat === a.dataset.fcat; });
+      var todos = boxes.every(function (b) { return b.checked; });
+      boxes.forEach(function (b) { b.checked = !todos; if (b.checked) chk[b.dataset.fs] = 1; else delete chk[b.dataset.fs]; });
+    });
+    function apply(ids) { state.fsel = ids.slice(0, 60); savePrefs(); disposeCharts(); renderCarteiras(idx); }
+    document.getElementById('fsel-ok').addEventListener('click', function () { var ids = Object.keys(chk); if (ids.length === 1) { alertMsg('Escolha pelo menos 2 fundos.'); return; } state.fselOpen = false; apply(ids); });
+    document.getElementById('fsel-clear').addEventListener('click', function () { chk = {}; state.fselOpen = false; apply([]); });
+    function alertMsg(t) { var p = det.querySelector('p.small'); if (p) { p.textContent = t; p.style.color = 'var(--neg)'; } }
+  }
+  function inSel(idx) { var o = {}; fselIds(idx).forEach(function (i) { o[i] = 1; }); return o; }
+
+  // ---------------- toda a gestora, só com os fundos escolhidos (soma das carteiras dos fundos, peso × patrimônio)
+  function cartSel(idx, C, body) {
+    var sel = fselIds(idx).filter(function (i) { return (C.com_cart || C.sobrep.ids).indexOf(i) >= 0; });
+    body.innerHTML = '<p class="muted">Carregando as carteiras dos ' + sel.length + ' fundos escolhidos…</p>';
+    Promise.all(sel.map(loadFund)).then(function (fs) {
+      fs = fs.filter(function (f) { return f.cart; });
+      if (!fs.length) { body.innerHTML = '<p class="muted">Nenhum dos fundos escolhidos tem carteira na CVM.</p>'; return; }
+      var M = C.meses, r = mrange(M), Ms = M.slice(r[0], r[1] + 1), L = Ms.length, mi = {};
+      Ms.forEach(function (m, i) { mi[m] = i; });
+      function zeros() { return new Array(L).fill(0); }
+      var cat_w = {}, at = {}, plT = zeros(), porFundo = [];
+      fs.forEach(function (f) {
+        var K = f.cart, pm = {}, s = f.s, primeiro = null;
+        (s.pl_d || []).forEach(function (d, i) { if (s.pl[i] != null) { pm[d.slice(0, 7)] = s.pl[i]; if (primeiro == null) primeiro = s.pl[i]; } });
+        var ult = null, plv = Ms.map(function (m) { if (pm[m] != null) ult = pm[m]; return ult != null ? ult : primeiro; });
+        var tk = K.meses.map(function (m) { return mi[m]; });
+        tk.forEach(function (j, t) { if (j != null && plv[j]) plT[j] += plv[j]; });
+        Object.keys(K.cat_w).forEach(function (c) { var a = cat_w[c] = cat_w[c] || zeros(); K.cat_w[c].forEach(function (w, t) { var j = tk[t]; if (j != null && w && plv[j]) a[j] += w * plv[j]; }); });
+        K.ativos.forEach(function (x) {
+          var o = at[x.k] = at[x.k] || { k: x.k, nome: x.nome, cat: x.cat, sub: x.sub, w: zeros(), fundos: {} };
+          x.w.forEach(function (w, t) { var j = tk[t]; if (j != null && w && plv[j]) { o.w[j] += w * plv[j]; if (j === L - 1) o.fundos[f.id] = w; } });
+        });
+        var tl = K.meses.lastIndexOf(Ms[L - 1]); if (tl < 0) tl = K.meses.length - 1;
+        porFundo.push({ f: f, mes: K.meses[tl], w: Object.keys(K.cat_w).map(function (c) { return [c, K.cat_w[c][tl] || 0]; }) });
+      });
+      var Kc = { meses: Ms, cat_w: cat_w, ativos: Object.keys(at).map(function (k) { return at[k]; }) };
+      var tot = plT[L - 1];
+      body.innerHTML = '<div class="kpis">' +
+        kpi('Fundos escolhidos', num(fs.length), fs.length < sel.length ? (sel.length - fs.length) + ' sem carteira' : 'todos com carteira na CVM') +
+        kpi('Patrimônio somado', brl(tot), 'em ' + mlabel(Ms[L - 1]) + ' (sem tirar dupla contagem)') +
+        kpi('Ativos diferentes', num(Kc.ativos.filter(function (a) { return Math.abs(a.w[L - 1]) > 1; }).length), 'no fim do período, entre os maiores de cada fundo') +
+        kpi('Período', esc(mlabel(Ms[0]) + ' a ' + mlabel(Ms[L - 1])), L + ' meses') + '</div>' +
+        '<div class="grid2"><section class="card"><div class="head"><div><h3>Onde o dinheiro está</h3><p>Valor por tipo de ativo, somando os fundos escolhidos (peso × patrimônio do fundo no mês).</p></div></div><div class="chart" id="cs-cat"></div></section>' +
+        '<section class="card"><div class="head"><div><h3>Como cada fundo está montado</h3><p>Peso de cada tipo de ativo na carteira mais recente do período.</p></div></div><div class="chart" id="cs-mix"></div></section></div>' +
+        '<section class="card"><div class="head"><div><h3>Maiores posições, mês a mês</h3><p id="cs-heat-sub">Valor somado nos fundos escolhidos.</p></div></div>' + cartCtrls() + '<div class="chart" id="cs-heat" style="height:640px"></div></section>' +
+        '<section class="card"><div class="head"><div><h3>Quem tem cada ativo</h3><p>As 40 maiores posições em ' + mlabel(Ms[L - 1]) + ' e o peso em cada fundo escolhido.</p></div></div><div class="scroll" id="cs-tab"></div></section>' +
+        '<p class="small muted">Os fundos guardam os ~200 ativos mais relevantes de cada carteira, então a soma pode ficar um pouco abaixo do total. Antes de 2021 o patrimônio mensal não está nos dados do app; usamos o primeiro patrimônio disponível.</p>';
+      function draw() {
+        state.charts = state.charts.filter(function (c) { if (c._cs) { c.dispose(); return false; } return true; });
+        var g = cartGroups(Kc);
+        var c1 = mk('cs-cat', { xAxis: { type: 'category', data: Ms.map(mlabel), boundaryGap: false }, yAxis: { type: 'value', axisLabel: { formatter: brlAxis } }, tooltip: { valueFormatter: brl }, grid: { top: 56 },
+          series: g.comp.map(function (x) { return { name: x.nome, type: 'line', stack: 'a', symbol: 'none', areaStyle: { opacity: .85 }, lineStyle: { width: 0 }, color: x.cor, data: x.w }; }) });
+        var A = g.rows.slice(0, 30), hd = [], mx = 0, mn = 0;
+        A.forEach(function (a, i) { a.w.forEach(function (x, j) { if (Math.abs(x) > 1) { hd.push([j, A.length - 1 - i, x]); mx = Math.max(mx, x); mn = Math.min(mn, x); } }); });
+        document.getElementById('cs-heat').style.height = Math.max(260, A.length * 22 + 90) + 'px';
+        var c2 = mk('cs-heat', { tooltip: { trigger: 'item', formatter: function (p) { var a = A[A.length - 1 - p.value[1]]; return '<b>' + esc(an(a.nome)) + '</b><br>' + esc(a.cat || '') + (a.n > 1 ? '<br>' + a.n + ' ativos somados' : '') + '<br>' + mlabel(Ms[p.value[0]]) + ': ' + brl(p.value[2]); } }, grid: { top: 8, bottom: 60, left: 8, right: 8 },
+          xAxis: { type: 'category', data: Ms.map(mlabel) }, yAxis: { type: 'category', data: A.map(function (a) { return trunc(an(a.nome) + (a.n > 1 ? ' (' + a.n + ')' : ''), narrow() ? 16 : 34); }).reverse(), axisLabel: { fontSize: 10.5 } },
+          visualMap: { min: mn < 0 ? -mx : 0, max: mx || 1, orient: 'horizontal', left: 'center', bottom: 0, itemHeight: 140, inRange: { color: mn < 0 ? heatColors() : seqColors() }, textStyle: { color: css('--muted') }, formatter: function (x) { return brl(x); } },
+          series: [{ type: 'heatmap', data: hd, itemStyle: { borderColor: css('--card'), borderWidth: 1 } }] });
+        [c1, c2].forEach(function (c) { if (c) c._cs = true; });
+      }
+      bindCtrls(draw);
+      draw();
+      var fsO = porFundo.sort(function (a, b) { return (b.f.pl || 0) - (a.f.pl || 0); });
+      var cats = ACATS.filter(function (c) { return fsO.some(function (x) { return x.w.some(function (y) { return y[0] === c && y[1] > 0.001; }); }); });
+      var el = document.getElementById('cs-mix'); el.style.height = Math.max(260, fsO.length * 26 + 80) + 'px';
+      mk('cs-mix', { tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: function (x) { return pct(x); } }, legend: { top: 0 }, grid: { top: 56, left: 8, right: 16 }, xAxis: { type: 'value', max: 1, axisLabel: { formatter: pctAxis(0) } },
+        yAxis: { type: 'category', data: fsO.map(function (x) { return trunc(fundName(x.f), narrow() ? 18 : 30); }).reverse(), axisLabel: { fontSize: 10.5 } },
+        series: cats.map(function (c) { return { name: c, type: 'bar', stack: 'm', color: acatColor(c), data: fsO.map(function (x) { var y = x.w.find(function (z) { return z[0] === c; }); return y ? Math.max(0, y[1]) : 0; }).reverse() }; }) });
+      var topA = Kc.ativos.filter(function (a) { return !(a.k.indexOf('CONFID') === 0) && a.w[L - 1] > 0; }).sort(function (a, b) { return b.w[L - 1] - a.w[L - 1]; }).slice(0, 40);
+      document.getElementById('cs-tab').innerHTML = '<table><thead><tr><th>Ativo</th><th class="num">Valor</th>' + fsO.map(function (x) { return '<th class="num" title="' + esc(fundName(x.f)) + '">' + esc(trunc(x.f.ticker || shortName(x.f.nome), 14)) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        topA.map(function (a) { return '<tr><td>' + esc(an(a.nome)) + '<span class="fsub">' + esc(a.cat || '') + '</span></td><td class="num">' + brl(a.w[L - 1]) + '</td>' + fsO.map(function (x) { var w = a.fundos[x.f.id]; return '<td class="num' + (w ? '' : ' muted') + '">' + (w ? pct(w) : '—') + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>';
+    });
+  }
+
   function cartConsol(idx, C, body) {
     C = Object.assign({}, C, (C.modos && C.modos[state.prevMode]) || {});
+    if (!perAll()) {
+      var pr = mrange(C.meses), n0 = C.meses.length;
+      function reb(a) { var b = pr[0] > 0 ? a[pr[0] - 1] || 0 : 0; return a.slice(pr[0], pr[1] + 1).map(function (x) { return x == null ? x : (1 + x) / (1 + b) - 1; }); }
+      var cr = {}; Object.keys(C.cat_ret).forEach(function (k) { cr[k] = reb(C.cat_ret[k]); });
+      var br = {}; Object.keys(C.bench_ret).forEach(function (k) { br[k] = reb(C.bench_ret[k]); });
+      var ta = C.top_ativos.map(function (a) { var o = Object.assign({}, a); o.rs = a.rs.slice(pr[0], pr[1] + 1); var nz = o.rs.filter(function (x) { return x; }); o.rs_med = nz.length ? nz.reduce(function (s, x) { return s + x; }, 0) / o.rs.length : 0; return o; }).filter(function (a) { return a.rs_med > 0; }).sort(function (a, b) { return b.rs_med - a.rs_med; });
+      C = Object.assign({}, C, { meses: C.meses.slice(pr[0], pr[1] + 1), cat_rs: sliceTree(C.cat_rs, n0, pr[0], pr[1]), cobertura: C.cobertura.slice(pr[0], pr[1] + 1), cat_ret: cr, bench_ret: br, top_ativos: ta });
+      if (C.meses.indexOf(C.mes_ref) < 0) C.mes_ref = C.meses[C.meses.length - 1];
+    }
     var M = C.meses, ir = M.indexOf(C.mes_ref);
     var tot = Object.keys(C.cat_rs).reduce(function (s, c) { return s + (C.cat_rs[c][ir] || 0); }, 0);
     var alfaTot = C.alfa_sub.reduce(function (s, x) { return s + x.alfa_rs; }, 0);
@@ -691,7 +897,7 @@
     body.innerHTML = '<div class="kpis">' +
       kpi('Patrimônio em carteira', brl(tot), 'soma dos fundos em ' + mlabel(C.mes_ref) + ', sem dupla contagem') +
       kpi('Fundos com carteira', num(C.cobertura[ir]), 'no mês de referência') +
-      kpi('Alfa somado', '<span class="' + tone(alfaTot) + '">' + brl(alfaTot) + '</span>', 'soma de peso × (retorno do ativo − benchmark do fundo) desde ' + mlabel(M[0])) +
+      kpi('Alfa somado', '<span class="' + tone(alfaTot) + '">' + brl(alfaTot) + '</span>', 'soma de peso × (retorno do ativo − benchmark do fundo) desde ' + mlabel(state.cart.meses[0]) + (perAll() ? '' : '; o alfa usa todo o histórico')) +
       kpi('Maior posição', esc(trunc(top[0] && an(top[0].nome), 28)), top[0] ? 'média de ' + brl(top[0].rs_med) + ' por mês' : '') + '</div>' +
       '<div class="grid2"><section class="card"><div class="head"><div><h3>Onde o dinheiro está</h3><p>Valor de mercado por tipo de ativo, todos os fundos somados.</p></div></div><div class="chart" id="cc-cat"></div></section>' +
       '<section class="card"><div class="head"><div><h3>Retorno por tipo de ativo</h3><p>Retorno acumulado de cada tipo de ativo dentro das carteiras (média ponderada pelo peso) contra os índices.</p></div></div><div class="chart" id="cc-ret"></div></section></div>' +
@@ -798,6 +1004,13 @@
     loadFund(state.cartFund).then(function (f) {
       var K = f.cart, el = document.getElementById('cf-body');
       if (!K) { el.innerHTML = '<p class="muted">Sem carteira na CVM para este fundo.</p>'; return; }
+      if (!perAll()) {
+        var pr = mrange(K.meses), n0 = K.meses.length;
+        function reb(a) { var b = pr[0] > 0 ? a[pr[0] - 1] || 0 : 0; return a.slice(pr[0], pr[1] + 1).map(function (x) { return x == null ? x : (1 + x) / (1 + b) - 1; }); }
+        var cr = {}; Object.keys(K.cat_ret).forEach(function (k) { cr[k] = reb(K.cat_ret[k]); });
+        K = Object.assign({}, K, { meses: K.meses.slice(pr[0], pr[1] + 1), n_ativos: K.n_ativos.slice(pr[0], pr[1] + 1), cat_w: sliceTree(K.cat_w, n0, pr[0], pr[1]), cat_ret: cr, bench_ret: reb(K.bench_ret), cdi_ret: reb(K.cdi_ret),
+          ativos: K.ativos.map(function (a) { return Object.assign({}, a, { w: a.w.slice(pr[0], pr[1] + 1) }); }) });
+      }
       var M = K.meses, L = M.length;
       var perm = K.perm.slice(0, 40);
       el.innerHTML = '<div class="kpis">' +
@@ -810,7 +1023,7 @@
         '<section class="card"><div class="head"><div><h3>Retorno por tipo de ativo contra o benchmark</h3><p>Acumulado desde ' + mlabel(M[0]) + '. Linha tracejada: ' + esc(f.bench_nome || f.bench) + '.</p></div></div><div class="chart" id="cf-ret"></div></section></div>' +
         '<section class="card"><div class="head"><div><h3>Ativo a ativo, mês a mês</h3><p id="cf-heat-sub">Peso das 30 posições mais relevantes. Vazio quer dizer que o ativo não estava na carteira.</p></div></div>' + cartCtrls() + '<div class="chart" id="cf-heat" style="height:720px"></div></section>' +
         '<div class="grid2"><section class="card"><div class="head"><div><h3>O que passa mais tempo no fundo</h3><p>Cada ponto é um ativo: meses na carteira contra o peso médio ponderado pelo tempo.</p></div></div><div class="chart" id="cf-perm"></div></section>' +
-        '<section class="card"><div class="head"><div><h3>Alfa por tipo de ativo</h3><p>Pontos percentuais contra o benchmark, somados no período.</p></div></div><div class="chart short" id="cf-acat"></div><h3>Alfa por subcategoria</h3><div class="chart short" id="cf-asub"></div></section></div>' +
+        '<section class="card"><div class="head"><div><h3>Alfa por tipo de ativo</h3><p>Pontos percentuais contra o benchmark, somados em todo o histórico do fundo.</p></div></div><div class="chart short" id="cf-acat"></div><h3>Alfa por subcategoria</h3><div class="chart short" id="cf-asub"></div></section></div>' +
         '<div class="grid2"><section class="card"><div class="head"><div><h3>Ativos que mais ajudaram</h3></div></div><div class="chart" id="cf-top"></div></section>' +
         '<section class="card"><div class="head"><div><h3>Ativos que mais atrapalharam</h3></div></div><div class="chart" id="cf-bot"></div></section></div>' +
         '<section class="card"><div class="head"><div><h3>Ranking de permanência</h3><p>Ordenado pelo peso médio ponderado pelo tempo.</p></div></div><div class="scroll"><table><thead><tr><th>Ativo</th><th>Tipo</th><th class="num">Meses</th><th class="num">Peso médio</th><th class="num">Peso máximo</th></tr></thead><tbody>' +
@@ -852,6 +1065,7 @@
   }
 
   function subsetIds(idx, ids, cat, n) {
+    if (fselOn(idx)) { var o = inSel(idx); return ids.map(function (i, k) { return { f: fById(idx, i), k: k }; }).filter(function (x) { return x.f && o[x.f.id]; }).sort(function (a, b) { return (b.f.pl || 0) - (a.f.pl || 0); }).slice(0, 60); }
     return ids.map(function (i, k) { return { f: fById(idx, i), k: k }; }).filter(function (x) { return x.f && (cat === 'Todas' || x.f.cat === cat); }).sort(function (a, b) { return (b.f.pl || 0) - (a.f.pl || 0); }).slice(0, n);
   }
   function catSelect(idx, ids, cur, id) {
@@ -870,25 +1084,37 @@
   }
 
   function cartSobrep(idx, C, body) {
-    var S = C.sobrep, ids = S.ids, cat = state.sobCat || 'Todas';
+    var ate = perRange().ate;
+    if (ate < C.mes_ref && !state.hist) { body.innerHTML = '<p class="muted">Carregando a sobreposição do período…</p>'; loadHist().then(function () { cartSobrep(idx, C, body); }); return; }
+    var S = C.sobrep;
+    if (ate < C.mes_ref) {
+      var ks = Object.keys(state.hist.sobrep).filter(function (m) { return m <= ate; }).sort();
+      var mk_ = ks.length ? ks[ks.length - 1] : Object.keys(state.hist.sobrep).sort()[0];
+      var H = state.hist.sobrep[mk_], n = H.ids.length, mm = [], t = 0;
+      for (var a = 0; a < n; a++) { mm.push(new Array(n).fill(0)); mm[a][a] = 1000; }
+      for (a = 0; a < n; a++) for (var b = a + 1; b < n; b++) { mm[a][b] = mm[b][a] = H.tri[t++]; }
+      S = { ids: H.ids, m: mm, mes: H.ids.map(function () { return mk_; }) };
+      C = Object.assign({}, C, { mes_ref: mk_, sobrep: S });
+    }
+    var ids = S.ids, cat = state.sobCat || 'Todas', so_ = fselOn(idx) ? inSel(idx) : null;
     var sub = subsetIds(idx, ids, cat, narrow() ? 20 : 35);
     var pairs = [];
     for (var i = 0; i < ids.length; i++) for (var j = i + 1; j < ids.length; j++) { var v = S.m[i][j]; if (v >= 300) pairs.push([i, j, v]); }
     var fa = fById(idx, ids[0]);
     var nTotal = pairs.length;
-    var inCat = pairs.filter(function (p) { var a = fById(idx, ids[p[0]]), b = fById(idx, ids[p[1]]); return a && b && (cat === 'Todas' || a.cat === cat || b.cat === cat); });
+    var inCat = pairs.filter(function (p) { var a = fById(idx, ids[p[0]]), b = fById(idx, ids[p[1]]); return a && b && (so_ ? so_[a.id] && so_[b.id] : (cat === 'Todas' || a.cat === cat || b.cat === cat)); });
     // grupos de fundos com praticamente a mesma carteira (95% ou mais), por componentes conexos
     var par = ids.map(function (_, k) { return k; });
     function root(k) { while (par[k] !== k) { par[k] = par[par[k]]; k = par[k]; } return k; }
     pairs.forEach(function (p) { if (p[2] >= 950) par[root(p[0])] = root(p[1]); });
     var grupos = {}; ids.forEach(function (_, k) { var r = root(k); (grupos[r] = grupos[r] || []).push(k); });
-    var gl = Object.keys(grupos).map(function (r) { return grupos[r]; }).filter(function (g) { return g.length > 1 && g.some(function (k) { var f = fById(idx, ids[k]); return f && (cat === 'Todas' || f.cat === cat); }); })
+    var gl = Object.keys(grupos).map(function (r) { return so_ ? grupos[r].filter(function (k) { return so_[ids[k]]; }) : grupos[r]; }).filter(function (g) { return g.length > 1 && g.some(function (k) { var f = fById(idx, ids[k]); return f && (cat === 'Todas' || f.cat === cat); }); })
       .sort(function (a, b) { return b.length - a.length; });
     var nIg = gl.reduce(function (s, g) { return s + g.length; }, 0);
     var big = inCat.filter(function (p) { return root(p[0]) !== root(p[1]); }).sort(function (a, b) { return b[2] - a[2]; });
-    body.innerHTML = '<section class="card"><div class="head"><div><h3>Mapa de sobreposição</h3><p>Quanto da carteira de um fundo também está no outro, em ' + mlabel(C.mes_ref) + '. Mostra os ' + (narrow() ? 20 : 35) + ' maiores fundos do filtro. Clique numa célula para ver os ativos em comum.</p></div>' + catSelect(idx, ids, cat, 'sob-cat') + '</div><div class="chart" id="sob-heat" style="height:min(900px,calc(100vw + 120px))"></div></section>' +
+    body.innerHTML = '<section class="card"><div class="head"><div><h3>Mapa de sobreposição</h3><p>Quanto da carteira de um fundo também está no outro, em ' + mlabel(C.mes_ref) + (C.mes_ref !== state.cart.mes_ref ? ' (fim de ano mais próximo do fim do período escolhido)' : '') + '. ' + (so_ ? 'Mostra os fundos escolhidos.' : 'Mostra os ' + (narrow() ? 20 : 35) + ' maiores fundos do filtro.') + ' Clique numa célula para ver os ativos em comum.</p></div>' + catSelect(idx, ids, cat, 'sob-cat') + '</div><div class="chart" id="sob-heat" style="height:min(900px,calc(100vw + 120px))"></div></section>' +
       '<section class="card" id="pair"></section>' +
-      '<section class="card"><div class="head"><div><h3>Pares mais parecidos</h3><p>' + num(inCat.length) + ' pares de fundos' + (cat === 'Todas' ? '' : ' de ' + esc(cat)) + ' têm 30% ou mais da carteira em comum. Para fundos que ainda tinham muitas posições confidenciais em ' + mlabel(C.mes_ref) + ', usamos a carteira mais recente sem esse problema (até 6 meses antes). Fundos com carteiras praticamente iguais (95% ou mais) foram juntados em grupos, logo abaixo; a tabela mostra pares de fundos que não são cópias um do outro.</p></div></div><div class="scroll"><table><thead><tr><th>Fundo A</th><th>Fundo B</th><th class="num">Em comum</th></tr></thead><tbody>' +
+      '<section class="card"><div class="head"><div><h3>Pares mais parecidos</h3><p>' + num(inCat.length) + ' pares de fundos' + (cat === 'Todas' ? '' : ' de ' + esc(cat)) + ' têm 30% ou mais da carteira em comum' + (so_ ? ', entre os fundos escolhidos' : '') + '. Para fundos que ainda tinham muitas posições confidenciais em ' + mlabel(C.mes_ref) + ', usamos a carteira mais recente sem esse problema (até 6 meses antes). Fundos com carteiras praticamente iguais (95% ou mais) foram juntados em grupos, logo abaixo; a tabela mostra pares de fundos que não são cópias um do outro.</p></div></div><div class="scroll"><table><thead><tr><th>Fundo A</th><th>Fundo B</th><th class="num">Em comum</th></tr></thead><tbody>' +
       big.slice(0, 30).map(function (p) { var a = fById(idx, ids[p[0]]), b = fById(idx, ids[p[1]]); return '<tr><td><a class="fname" href="#fundo-' + a.id + '">' + esc(fundName(a)) + '</a><span class="fsub">' + esc(a.cat) + '</span></td><td><a class="fname" href="#fundo-' + b.id + '">' + esc(fundName(b)) + '</a><span class="fsub">' + esc(b.cat) + '</span></td><td class="num">' + pct(p[2] / 1000, 0) + '</td></tr>'; }).join('') + '</tbody></table></div></section>' + 
       '<section class="card"><div class="head"><div><h3>Grupos com a mesma carteira</h3><p>' + gl.length + ' grupos somando ' + nIg + ' fundos têm 95% ou mais da carteira em comum entre si. Normalmente são a mesma estratégia vendida em canais ou plataformas diferentes, ou fundos que investem no mesmo fundo da casa.</p></div></div>' +
       gl.slice(0, 25).map(function (g) { var fs = g.map(function (k) { return fById(idx, ids[k]); }).filter(Boolean).sort(function (a, b) { return (b.pl || 0) - (a.pl || 0); }); var pl = fs.reduce(function (s, f) { return s + (f.pl || 0); }, 0);
@@ -955,13 +1181,38 @@
     drawPair();
   }
 
+  function corrPeriodo(H) {
+    var p = perRange(), d = H.sem.d, w0 = 0, w1 = d.length - 1;
+    while (w0 < d.length && d[w0].slice(0, 7) < p.de) w0++;
+    while (w1 >= 0 && d[w1].slice(0, 7) > p.ate) w1--;
+    var key = w0 + ':' + w1;
+    if (state.corrCache && state.corrCache.key === key) return state.corrCache.R;
+    var ids = [], X = [];
+    H.sem.ids.forEach(function (id, k) { var r = H.sem.r[k].slice(w0, w1 + 1); if (r.filter(function (x) { return x != null; }).length >= 26) { ids.push(id); X.push(r); } });
+    var n = ids.length, m = [];
+    for (var i = 0; i < n; i++) m.push(new Array(n).fill(null));
+    for (i = 0; i < n; i++) {
+      m[i][i] = 100;
+      for (var j = i + 1; j < n; j++) {
+        var a = X[i], b = X[j], c = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+        for (var t = 0; t < a.length; t++) { var x = a[t], y = b[t]; if (x == null || y == null) continue; c++; sa += x; sb += y; saa += x * x; sbb += y * y; sab += x * y; }
+        if (c < 26) continue;
+        var cov = sab - sa * sb / c, va = saa - sa * sa / c, vb = sbb - sb * sb / c;
+        if (va > 0 && vb > 0) m[i][j] = m[j][i] = Math.round(cov / Math.sqrt(va * vb) * 100);
+      }
+    }
+    var R = { ids: ids, m: m, semanas: Math.max(0, w1 - w0 + 1), de: d[w0], ate: d[w1] };
+    state.corrCache = { key: key, R: R };
+    return R;
+  }
   function cartCorr(idx, C, body) {
-    var R = C.corr, ids = R.ids, cat = state.corCat || 'Todas';
+    if (!perAll() && !state.hist) { body.innerHTML = '<p class="muted">Calculando a correlação do período…</p>'; loadHist().then(function () { cartCorr(idx, C, body); }); return; }
+    var R = perAll() ? C.corr : corrPeriodo(state.hist), ids = R.ids, cat = state.corCat || 'Todas', so_ = fselOn(idx) ? inSel(idx) : null;
     var sub = subsetIds(idx, ids, cat, narrow() ? 20 : 35);
     var ordem = {}; ids.forEach(function (id, k) { ordem[id] = k; });
     sub.sort(function (a, b) { return a.k - b.k; });
     var pairs = [];
-    for (var i = 0; i < ids.length; i++) for (var j = i + 1; j < ids.length; j++) { var a = fById(idx, ids[i]), b = fById(idx, ids[j]); if (a && b && (cat === 'Todas' || (a.cat === cat && b.cat === cat))) pairs.push([i, j, R.m[i][j]]); }
+    for (var i = 0; i < ids.length; i++) for (var j = i + 1; j < ids.length; j++) { var a = fById(idx, ids[i]), b = fById(idx, ids[j]); if (a && b && R.m[i][j] != null && (so_ ? so_[a.id] && so_[b.id] : (cat === 'Todas' || (a.cat === cat && b.cat === cat)))) pairs.push([i, j, R.m[i][j]]); }
     pairs.sort(function (x, y) { return x[2] - y[2]; });
     var S = C.sobrep, so = {}; S.ids.forEach(function (id, k) { so[id] = k; });
     function difer(p) { var a = ids[p[0]], b = ids[p[1]]; if (so[a] != null && so[b] != null) return S.m[so[a]][so[b]] < 500; var na = shortName(fById(idx, a).nome), nb = shortName(fById(idx, b).nome); return na.split(' ').slice(0, 2).join(' ') !== nb.split(' ').slice(0, 2).join(' '); }
@@ -975,7 +1226,7 @@
       box.addEventListener('scroll', function () { if (box.scrollTop + box.clientHeight > box.scrollHeight - 120) more(); });
       more(); more();
     }
-    body.innerHTML = '<section class="card"><div class="head"><div><h3>Correlação entre fundos</h3><p>Retornos semanais das cotas nas últimas ' + R.semanas + ' semanas. Fundos parecidos ficam lado a lado (agrupamento hierárquico). Verde: andam juntos. Vermelho: andam em direções opostas. Mostra os ' + (narrow() ? 20 : 35) + ' maiores fundos do filtro.</p></div>' + catSelect(idx, ids, cat, 'cor-cat') + '</div><div class="chart" id="cor-heat" style="height:min(900px,calc(100vw + 120px))"></div></section>' +
+    body.innerHTML = '<section class="card"><div class="head"><div><h3>Correlação entre fundos</h3><p>Retornos semanais das cotas ' + (perAll() ? 'nas últimas ' + R.semanas + ' semanas' : 'de ' + dbr(R.de) + ' a ' + dbr(R.ate) + ' (' + R.semanas + ' semanas; a série de cotas começa em 2021)') + '. Fundos parecidos ficam lado a lado (agrupamento hierárquico). Verde: andam juntos. Vermelho: andam em direções opostas. Mostra os ' + (narrow() ? 20 : 35) + ' maiores fundos do filtro.</p></div>' + catSelect(idx, ids, cat, 'cor-cat') + '</div><div class="chart" id="cor-heat" style="height:min(900px,calc(100vw + 120px))"></div></section>' +
       '<section class="card"><div class="head"><div><h3>Todas as correlações contra o tamanho</h3><p>Cada ponto é um par de fundos (' + num(pairs.length) + ' pares). X: correlação. Y: patrimônio, em escala log. Cores separam pares da mesma categoria e de categorias diferentes.</p></div>' + chipRow('data-ysc', [['soma', 'Soma dos dois patrimônios'], ['menor', 'Patrimônio do menor']], state.corY || 'soma', 'Eixo Y') + '</div><div class="chart tall" id="cor-sc"></div></section>' +
       '<section class="card" id="cpair"></section>' +
       '<p class="small muted">À esquerda, pares com correlação positiva e menos de 50% da carteira em comum (estratégias que parecem distintas e, na prática, se mexem igual), do maior para o menor. À direita, todos os pares com correlação negativa, do mais negativo para o menos.</p><div class="grid2">' + tab('Andam juntos com carteiras diferentes', pos, 'cor-pos') + tab('Pares que mais se compensam', neg, 'cor-neg') + '</div>' + cartNota();
@@ -1003,7 +1254,7 @@
         if (state.pairA !== A0 || state.pairB !== B0) return;
         function semanal(f) { var o = {}; f.s.d.forEach(function (d, i) { var dt = new Date(d + 'T12:00:00'); var fri = new Date(dt); fri.setDate(dt.getDate() + ((5 - dt.getDay() + 7) % 7)); o[fri.toISOString().slice(0, 10)] = f.s.cota[i]; }); return o; }
         var wa = semanal(r[0]), wb = semanal(r[1]);
-        var ds = Object.keys(wa).filter(function (d) { return wb[d] != null && wa[d] != null; }).sort().slice(-(R.semanas + 1));
+        var ds = Object.keys(wa).filter(function (d) { return wb[d] != null && wa[d] != null && (perAll() || (d >= (R.de || '') && d <= (R.ate || '9'))); }).sort().slice(perAll() ? -(R.semanas + 1) : 0);
         if (ds.length < 10) return;
         var a0 = wa[ds[0]], b0 = wb[ds[0]];
         var c1 = mk('cp-ch', { xAxis: { type: 'category', data: ds.map(dbr) }, yAxis: { type: 'value', scale: true }, tooltip: { valueFormatter: function (x) { return x == null ? '—' : x.toFixed(1); } }, grid: { top: 40 },
@@ -1037,6 +1288,235 @@
     app.querySelectorAll('[data-ysc]').forEach(function (b) { b.addEventListener('click', function () { state.corY = b.dataset.ysc; app.querySelectorAll('[data-ysc]').forEach(function (x) { x.setAttribute('aria-pressed', x.dataset.ysc === state.corY); }); drawSc(); }); });
     drawSc();
     matrixChart('cor-heat', sub, function (a, b) { return R.m[a][b] / 100; }, -1, 1, heatColors(), function (x) { return x.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); });
+  }
+
+  // ------------------------------------------------------------ conclusões
+  function renderConclusoes(idx) {
+    app.innerHTML = '<p class="muted">Montando as conclusões…</p>';
+    Promise.all([loadCart(), loadDesc(), loadTerm()]).then(function (r) {
+      var C = r[0], F = idx.fundos, byId = {}; F.forEach(function (f) { byId[f.id] = f; });
+      var T = r[2], charts = [];
+      function lk(f) { return '<a class="fname" href="#fundo-' + f.id + '">' + esc(trunc(fundName(f), 46)) + '</a><span class="fsub">' + esc(f.cat + ' · ' + f.sub) + '</span>'; }
+      function tab(cols, rows, nt) { nt = nt || 1; function at(i) { return i < nt ? ' style="min-width:190px"' : ' class="num"'; } return '<div class="scroll"><table><thead><tr>' + cols.map(function (c, i) { return '<th' + at(i) + '>' + c + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.map(function (rw) { return '<tr>' + rw.map(function (c, i) { return '<td' + at(i) + '>' + c + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>'; }
+      function sec(id, t, lead, body, nota) { return '<section class="card" id="cc-' + id + '"><div class="head"><div><h3>' + t + '</h3><p>' + lead + '</p></div></div>' + body + (nota ? '<p class="small muted">' + nota + '</p>' : '') + '</section>'; }
+      function n2(x) { return x == null ? '—' : x.toLocaleString('pt-BR', { maximumFractionDigits: 2 }); }
+      function c2(x) { return x == null ? '—' : x.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+      function tx(f) { return f.adm == null ? '<span class="muted">n/d</span>' : n2(f.adm) + '%'; }
+      var DD = r[1] || {};
+      function anb(f) { var d = DD[f.id]; return d && ((d.cadastro || {}).anbima || (d.extrato || {}).anbima); }
+      var esp = {}; (C.espelhos || []).forEach(function (e) { esp[e.prev + e.base] = esp[e.base + e.prev] = 1; });
+      var S = C.sobrep, si = {}; S.ids.forEach(function (id, k) { si[id] = k; });
+      function ov(a, b) { return si[a] != null && si[b] != null ? S.m[si[a]][si[b]] / 1000 : null; }
+      var R = C.corr, ri = {}; R.ids.forEach(function (id, k) { ri[id] = k; });
+      function co(a, b) { return ri[a] != null && ri[b] != null && R.m[ri[a]][ri[b]] != null ? R.m[ri[a]][ri[b]] / 100 : null; }
+      var out = [], resumo = [];
+
+      // 1. mesma proposta, riscos diferentes
+      var pr1 = [];
+      for (var i = 0; i < F.length; i++) for (var j = i + 1; j < F.length; j++) {
+        var a = F[i], b = F[j];
+        if (a.cat !== b.cat || a.sub !== b.sub || a.bench !== b.bench || a.vol_12m == null || b.vol_12m == null || esp[a.id + b.id]) continue;
+        if ((a.pl || 0) < 3e7 || (b.pl || 0) < 3e7) continue;
+        var o = ov(a.id, b.id); if (o != null && o >= 0.95) continue;
+        var cr = co(a.id, b.id); if (!((cr != null && cr >= 0.6) || (o != null && o >= 0.4))) continue;
+        var na = anb(a), nb = anb(b); if (na && nb && na !== nb) continue;
+        var lo = a.vol_12m <= b.vol_12m ? a : b, hi = lo === a ? b : a;
+        if (hi.vol_12m < 0.01 || hi.vol_12m / Math.max(lo.vol_12m, 0.002) < 1.5) continue;
+        if (hi.mdd == null || hi.mdd > -0.01) continue; // volatilidade sem queda costuma ser salto isolado na cota
+
+        pr1.push({ lo: lo, hi: hi, k: hi.vol_12m / Math.max(lo.vol_12m, 0.002), o: o, c: co(a.id, b.id) });
+      }
+      pr1.sort(function (x, y) { return (y.k * Math.log(Math.min(y.lo.pl, y.hi.pl))) - (x.k * Math.log(Math.min(x.lo.pl, x.hi.pl))); });
+      var vistos = {}, pr1v = pr1.filter(function (x) { var k = x.hi.id; vistos[k] = (vistos[k] || 0) + 1; return vistos[k] <= 2; });
+      var vale = pr1.filter(function (x) { return x.hi.r_12m != null && x.lo.r_12m != null && x.hi.r_12m - x.lo.r_12m <= 0; }).length;
+      out.push(sec('risco', 'Mesma proposta, riscos bem diferentes',
+        num(pr1.length) + ' pares de fundos têm a mesma categoria, subcategoria, benchmark e classificação ANBIMA, andam juntos (correlação de 0,6 ou mais, ou 40% da carteira em comum) e mesmo assim um oscila pelo menos 1,5 vez mais que o outro. Em ' + num(vale) + ' desses pares o mais arriscado rendeu o mesmo ou menos em 12 meses, ou seja, o risco a mais não foi pago.',
+        tab(['Mais calmo', 'Mais arriscado', 'Vol. 12m', 'Pior queda', 'Ret. 12m', 'Carteira em comum', 'Correlação'], pr1v.slice(0, 15).map(function (x) {
+          return [lk(x.lo), lk(x.hi), pct(x.lo.vol_12m) + ' × ' + pct(x.hi.vol_12m), pct(x.lo.mdd) + ' × ' + pct(x.hi.mdd), '<span class="' + tone(x.lo.r_12m) + '">' + spct(x.lo.r_12m) + '</span> × <span class="' + tone(x.hi.r_12m) + '">' + spct(x.hi.r_12m) + '</span>', x.o == null ? '—' : pct(x.o, 0), c2(x.c)];
+        }), 2), 'Só fundos com R$ 30 milhões ou mais e que não são cópias um do outro (menos de 95% de carteira em comum). Volatilidade e pior queda em 12 meses e no histórico.'));
+      resumo.push([pr1.length + ' pares com a mesma proposta e risco muito diferente', 'risco']);
+
+      // 2. sobreposição alta e mesma carteira com taxa diferente
+      var pr2 = [];
+      for (i = 0; i < S.ids.length; i++) for (j = i + 1; j < S.ids.length; j++) {
+        var v = S.m[i][j] / 1000; if (v < 0.6) continue;
+        a = byId[S.ids[i]]; b = byId[S.ids[j]]; if (!a || !b || esp[a.id + b.id]) continue;
+        pr2.push({ a: a, b: b, v: v });
+      }
+      var dup = pr2.filter(function (x) { return x.v >= 0.95; }), alto = pr2.filter(function (x) { return x.v < 0.95; }).sort(function (x, y) { return y.v - x.v; });
+      var envolvidos = {}; dup.forEach(function (x) { envolvidos[x.a.id] = x.a; envolvidos[x.b.id] = x.b; });
+      var plDup = Object.keys(envolvidos).reduce(function (s2, k) { return s2 + (envolvidos[k].pl || 0); }, 0);
+      out.push(sec('sobrep', 'Fundos com muita carteira em comum',
+        num(alto.length) + ' pares de fundos diferentes dividem entre 60% e 95% da carteira em ' + mlabel(C.mes_ref) + '. Outros ' + num(dup.length) + ' pares, envolvendo ' + num(Object.keys(envolvidos).length) + ' fundos e ' + brl(plDup) + ', são praticamente a mesma carteira (95% ou mais): em geral a mesma estratégia em canais diferentes ou fundos que aplicam no mesmo fundo da casa.',
+        tab(['Fundo A', 'Fundo B', 'Em comum', 'Correlação', 'Taxa A × B', 'Patrimônio A × B'], alto.slice(0, 15).map(function (x) { return [lk(x.a), lk(x.b), pct(x.v, 0), c2(co(x.a.id, x.b.id)), tx(x.a) + ' × ' + tx(x.b), brl(x.a.pl) + ' × ' + brl(x.b.pl)]; }), 2),
+        'Sem caixa, compromissadas, derivativos e posições confidenciais. Previdências espelho de um fundo aberto ficaram de fora (veja o modo "Juntar com o fundo espelho").'));
+      var caro = pr2.filter(function (x) { return x.v >= 0.8 && x.a.adm != null && x.b.adm != null && Math.abs(x.a.adm - x.b.adm) >= 0.3; }).map(function (x) { var c = x.a.adm > x.b.adm ? x.a : x.b; return { caro: c, barato: c === x.a ? x.b : x.a, v: x.v }; }).sort(function (x, y) { return (y.caro.adm - y.barato.adm) * (y.caro.pl || 0) - (x.caro.adm - x.barato.adm) * (x.caro.pl || 0); });
+      var custo = caro.reduce(function (s2, x) { return s2 + (x.caro.adm - x.barato.adm) / 100 * (x.caro.pl || 0); }, 0);
+      out.push(sec('taxa', 'Mesma carteira, taxa diferente',
+        num(caro.length) + ' pares têm 80% ou mais da carteira em comum e uma diferença de taxa de administração de 0,3 ponto ou mais. Se o patrimônio do mais caro pagasse a taxa do mais barato, seriam cerca de ' + brl(custo) + ' por ano a menos em taxas (somando os pares, pode contar um fundo mais de uma vez).',
+        tab(['Mais caro', 'Mais barato', 'Em comum', 'Taxas', 'Ret. 12m', 'Patrimônio do mais caro'], caro.slice(0, 15).map(function (x) { return [lk(x.caro), lk(x.barato), pct(x.v, 0), tx(x.caro) + ' × ' + tx(x.barato), spct(x.caro.r_12m) + ' × ' + spct(x.barato.r_12m), brl(x.caro.pl)]; }), 2),
+        'Diferenças de público (varejo, qualificado, previdência), de prazo de resgate ou de canal de distribuição costumam explicar parte da diferença de taxa.'));
+      resumo.push([caro.length + ' pares com a mesma carteira e taxa diferente', 'taxa']);
+
+      // 3. pouco rentáveis
+      var com3 = F.filter(function (f) { return f.r_36m != null && f.b_36m != null && f.r_12m != null && f.b_12m != null; });
+      var ruins = com3.filter(function (f) { return f.r_36m < f.b_36m && f.r_12m < f.b_12m; }).sort(function (a2, b2) { return (a2.r_36m - a2.b_36m) - (b2.r_36m - b2.b_36m); });
+      var plR = ruins.reduce(function (s2, f) { return s2 + (f.pl || 0); }, 0);
+      out.push(sec('ruins', 'Fundos pouco rentáveis',
+        num(ruins.length) + ' de ' + num(com3.length) + ' fundos com pelo menos 3 anos de cota ficaram abaixo do próprio benchmark em 12 e em 36 meses. Juntos somam ' + brl(plR) + '.',
+        tab(['Fundo', 'Contra bench. 12m', 'Contra bench. 36m', 'Ret. 36m', 'Taxa adm', 'Patrimônio'], ruins.slice(0, 20).map(function (f) { return [lk(f), '<span class="neg">' + pp(f.r_12m - f.b_12m) + '</span>', '<span class="neg">' + pp(f.r_36m - f.b_36m) + '</span>', spct(f.r_36m), tx(f), brl(f.pl)]; })),
+        'Retornos líquidos de taxas, como a cota informada à CVM. Benchmark do fundo; em previdência e crédito, quase sempre o CDI.'));
+      resumo.push([ruins.length + ' fundos abaixo do benchmark em 12 e 36 meses', 'ruins']);
+      var cdiR = F.filter(function (f) { return f.vol_12m != null && f.vol_12m > 0.03 && f.r_12m != null && f.c_12m != null && f.r_12m < f.c_12m && f.bench !== 'CDI'; }).sort(function (a2, b2) { return (a2.r_12m - a2.c_12m) - (b2.r_12m - b2.c_12m); });
+      out.push(sec('cdi', 'Mais risco que o CDI, menos retorno',
+        num(cdiR.length) + ' fundos com benchmark diferente do CDI e volatilidade acima de 3% ao ano renderam menos que o CDI em 12 meses. Pode ser fase ruim do mercado (ações, por exemplo); o ponto é que o investidor correu risco e ganhou menos que a renda fixa mais simples.',
+        tab(['Fundo', 'Ret. 12m', 'CDI 12m', 'Vol. 12m', 'Benchmark 12m'], cdiR.slice(0, 15).map(function (f) { return [lk(f), '<span class="' + tone(f.r_12m) + '">' + spct(f.r_12m) + '</span>', spct(f.c_12m), pct(f.vol_12m), spct(f.b_12m) + ' (' + esc(f.bench_nome) + ')']; }))));
+
+      // 4. caros para o que entregam e performance sem alfa
+      var caros = F.filter(function (f) { return f.adm != null && f.adm >= 1.5 && f.r_12m != null && f.b_12m != null && f.r_12m < f.b_12m && f.tipo !== 'FIIM'; }).sort(function (a2, b2) { return b2.adm - a2.adm; });
+      var perfS = F.filter(function (f) { return f.perf && f.r_24m != null && f.b_24m != null && f.r_24m < f.b_24m; }).sort(function (a2, b2) { return (a2.r_24m - a2.b_24m) - (b2.r_24m - b2.b_24m); });
+      out.push(sec('caros', 'Taxa alta, resultado abaixo do benchmark',
+        num(caros.length) + ' fundos cobram 1,5% ao ano ou mais de administração e ficaram abaixo do benchmark em 12 meses. ' + num(perfS.length) + ' fundos têm taxa de performance e ficaram abaixo do benchmark em 24 meses: não devem ter cobrado performance no período, mas mostram que a taxa variável não garante alfa.',
+        '<div class="grid2"><div>' + tab(['Taxa alta', 'Taxa adm', 'Contra bench. 12m'], caros.slice(0, 12).map(function (f) { return [lk(f), tx(f), '<span class="neg">' + pp(f.r_12m - f.b_12m) + '</span>']; })) + '</div><div>' +
+        tab(['Com performance', 'Perf.', 'Contra bench. 24m'], perfS.slice(0, 12).map(function (f) { return [lk(f), n2(f.perf) + '%', '<span class="neg">' + pp(f.r_24m - f.b_24m) + '</span>']; })) + '</div></div>'));
+
+      // 5. falsa diversificação
+      var pr5 = [];
+      for (i = 0; i < R.ids.length; i++) for (j = i + 1; j < R.ids.length; j++) {
+        var c5 = R.m[i][j]; if (c5 == null || c5 < 85) continue;
+        a = byId[R.ids[i]]; b = byId[R.ids[j]]; if (!a || !b || a.bench === b.bench || a.sub === b.sub || esp[a.id + b.id]) continue;
+        if ([a.cat, b.cat].some(function (c) { return c === 'Previdência' || c === 'Ações (FGTS)'; })) continue;
+        if (a.vol_12m != null && b.vol_12m != null && Math.min(a.vol_12m, b.vol_12m) < 0.01) continue;
+        pr5.push({ a: a, b: b, c: c5 / 100, o: ov(a.id, b.id) });
+      }
+      pr5.sort(function (x, y) { return y.c - x.c; });
+      out.push(sec('div', 'Estratégias diferentes, mesmo comportamento',
+        num(pr5.length) + ' pares de fundos com benchmark e subcategoria diferentes têm correlação de 0,85 ou mais nos retornos semanais. Quem compra os dois achando que diversificou leva, na prática, quase o mesmo risco.',
+        tab(['Fundo A', 'Fundo B', 'Benchmarks', 'Correlação', 'Carteira em comum'], pr5.slice(0, 15).map(function (x) { return [lk(x.a), lk(x.b), esc(x.a.bench_nome + ' × ' + x.b.bench_nome), c2(x.c), x.o == null ? '—' : pct(x.o, 0)]; }), 2),
+        'Correlação das últimas ' + R.semanas + ' semanas. Previdência e FGTS ficaram de fora (costumam replicar fundos abertos). Fundos de renda fixa muito estáveis (volatilidade abaixo de 1%) ficaram de fora porque qualquer par deles tende a parecer correlacionado.'));
+      resumo.push([pr5.length + ' pares de estratégias diferentes que andam juntos', 'div']);
+
+      // 6. dinheiro entrando e saindo
+      var fl = F.filter(function (f) { return f.captacao_12m != null && f.pl_12m_atras && f.pl_12m_atras > 5e7; }).map(function (f) { return { f: f, x: f.captacao_12m / f.pl_12m_atras }; });
+      var ent = fl.slice().sort(function (a2, b2) { return b2.f.captacao_12m - a2.f.captacao_12m; }).slice(0, 10), sai = fl.slice().sort(function (a2, b2) { return a2.f.captacao_12m - b2.f.captacao_12m; }).slice(0, 10);
+      var tEnt = fl.reduce(function (s2, x) { return s2 + Math.max(0, x.f.captacao_12m); }, 0), tSai = fl.reduce(function (s2, x) { return s2 + Math.min(0, x.f.captacao_12m); }, 0);
+      out.push(sec('fluxo', 'Para onde o dinheiro está indo',
+        'Em 12 meses, os fundos com captação positiva receberam ' + brl(tEnt) + ' e os com resgate líquido perderam ' + brl(-tSai) + '. Os maiores de cada lado:',
+        '<div class="grid2"><div>' + tab(['Mais captou', 'Captação 12m', '% do PL'], ent.map(function (x) { return [lk(x.f), '<span class="pos">' + brl(x.f.captacao_12m) + '</span>', spct(x.x, 0)]; })) + '</div><div>' +
+        tab(['Mais perdeu', 'Resgate líquido', '% do PL'], sai.map(function (x) { return [lk(x.f), '<span class="neg">' + brl(x.f.captacao_12m) + '</span>', spct(x.x, 0)]; })) + '</div></div>', 'Fundos com patrimônio de pelo menos R$ 50 milhões há 12 meses. Veja também a aba Termômetro.'));
+
+      // 6b. crescimento e churn de cotistas
+      // cotista em previdência é a seguradora e em ETF não é informado: ficam fora
+      var G = [];
+      F.forEach(function (f) {
+        var sr = T.series[f.id]; if (f.prev || !sr || !sr.cot || f.cat === 'ETFs') return;
+        var m = sr.m, c = sr.cot, n = c.length; while (n > 0 && c[n - 1] == null) n--; if (n < 13) return;
+        var c0 = c[n - 1], c12 = c[n - 13], c36 = n >= 37 ? c[n - 37] : null;
+        if (!c12 || c12 < 100) return;
+        var pico = 0, ip = 0; for (var k = 0; k < n; k++) if (c[k] != null && c[k] > pico) { pico = c[k]; ip = k; }
+        var quedas = 0; for (k = n - 12; k < n; k++) if (c[k] != null && c[k - 1] != null && c[k] < c[k - 1]) quedas++;
+        var pl0 = f.pl, pl12 = f.pl_12m_atras;
+        var g = { f: f, c0: c0, c12: c12, c36: c36, gc: c0 / c12 - 1, gc36: c36 ? c0 / c36 - 1 : null, pico: pico, dpico: c0 / pico - 1, mpico: n - 1 - ip, quedas: quedas, mes: m[n - 1] };
+        if (pl0 && pl12) { g.gpl = pl0 / pl12 - 1; g.org = f.captacao_12m != null ? f.captacao_12m / pl12 : null; g.mkt = g.org != null ? g.gpl - g.org : null; g.t0 = pl0 / c0; g.t12 = pl12 / c12; g.gt = g.t0 / g.t12 - 1; }
+        G.push(g);
+      });
+      var perde = G.filter(function (g) { return g.gc <= -0.1 && g.c12 >= 500; }).sort(function (a2, b2) { return (a2.c0 - a2.c12) - (b2.c0 - b2.c12); });
+      var perdidos = perde.reduce(function (s2, g) { return s2 + (g.c12 - g.c0); }, 0);
+      var abaixo = perde.filter(function (g) { return g.f.r_12m != null && g.f.b_12m != null && g.f.r_12m < g.f.b_12m; }).length;
+      var cronico = G.filter(function (g) { return g.quedas >= 10; });
+      out.push(sec('churn', 'Fundos perdendo cotistas',
+        num(perde.length) + ' fundos perderam 10% ou mais dos cotistas em 12 meses, somando ' + num(perdidos) + ' cotistas a menos. ' + num(abaixo) + ' deles também ficaram abaixo do benchmark no período. ' + num(cronico.length) + ' fundos perderam cotistas em pelo menos 10 dos últimos 12 meses (saída contínua, não um resgate pontual).',
+        tab(['Fundo', 'Cotistas', 'Em 12 meses', 'Desde o pico', 'Meses em queda (de 12)', 'Ret. 12m contra bench.', 'Captação 12m'], perde.slice(0, 20).map(function (g) {
+          return [lk(g.f), num(g.c0), '<span class="neg">' + spct(g.gc, 0) + '</span> (' + num(g.c0 - g.c12) + ')', pct(g.dpico, 0) + (g.mpico ? ' <span class="muted">há ' + g.mpico + ' m</span>' : ''), num(g.quedas), '<span class="' + tone(g.f.r_12m - g.f.b_12m) + '">' + pp(g.f.r_12m - g.f.b_12m) + '</span>', '<span class="' + tone(g.f.captacao_12m) + '">' + brl(g.f.captacao_12m) + '</span>'];
+        })), 'Cotistas informados à CVM no informe diário, último dado de cada mês. Fundos com pelo menos 500 cotistas há 12 meses. Previdência fica de fora porque o cotista é a seguradora, não a pessoa.'));
+      resumo.push([perde.length + ' fundos perdendo 10% ou mais dos cotistas', 'churn']);
+
+      // quadrantes: cotistas contra dinheiro
+      var Q = G.filter(function (g) { return g.org != null && (g.f.pl || 0) > 1e7; });
+      function quad(g) { return g.gc >= 0 ? (g.org >= 0 ? 'saudavel' : 'pulveriza') : (g.org >= 0 ? 'concentra' : 'encolhe'); }
+      var qn = { saudavel: 0, pulveriza: 0, concentra: 0, encolhe: 0 }; Q.forEach(function (g) { qn[quad(g)]++; });
+      var conc = Q.filter(function (g) { return quad(g) === 'concentra'; }).sort(function (a2, b2) { return b2.gt - a2.gt; });
+      var pulv = Q.filter(function (g) { return quad(g) === 'pulveriza'; }).sort(function (a2, b2) { return a2.org - b2.org; });
+      out.push(sec('quad', 'Cotistas contra dinheiro: quem cresce de verdade',
+        'Cruzando a variação de cotistas com a captação líquida em 12 meses: ' + num(qn.saudavel) + ' fundos ganham cotistas e dinheiro (crescimento saudável), ' + num(qn.encolhe) + ' perdem os dois, ' + num(qn.concentra) + ' perdem cotistas mas captam (o dinheiro fica mais concentrado em quem ficou ou em poucos grandes) e ' + num(qn.pulveriza) + ' ganham cotistas mas perdem dinheiro (entram pequenos, saem grandes). Clique num ponto para abrir o fundo.',
+        '<div class="chart tall" id="cq-sc"></div><div>' +
+        tab(['Perde cotistas, ganha dinheiro', 'Cotistas 12m', 'Captação / PL', 'PL por cotista'], conc.slice(0, 10).map(function (g) { return [lk(g.f), '<span class="neg">' + spct(g.gc, 0) + '</span>', '<span class="pos">' + spct(g.org, 0) + '</span>', brl(g.t12) + ' → ' + brl(g.t0)]; })) + '</div><div style="margin-top:16px">' +
+        tab(['Ganha cotistas, perde dinheiro', 'Cotistas 12m', 'Captação / PL', 'PL por cotista'], pulv.slice(0, 10).map(function (g) { return [lk(g.f), '<span class="pos">' + spct(g.gc, 0) + '</span>', '<span class="neg">' + spct(g.org, 0) + '</span>', brl(g.t12) + ' → ' + brl(g.t0)]; })) + '</div></div>',
+        'Captação / PL: captação líquida de 12 meses sobre o patrimônio de 12 meses atrás. PL por cotista: patrimônio dividido pelo número de cotistas (o "ticket médio").'));
+      charts.push(function () {
+        var cs = ['saudavel', 'pulveriza', 'concentra', 'encolhe'], nomes = { saudavel: 'Ganha cotistas e dinheiro', pulveriza: 'Ganha cotistas, perde dinheiro', concentra: 'Perde cotistas, ganha dinheiro', encolhe: 'Perde cotistas e dinheiro' }, cor = { saudavel: css('--pos'), pulveriza: css('--c4'), concentra: css('--c3'), encolhe: css('--neg') };
+        function clip(x) { return Math.max(-1, Math.min(2, x)); }
+        var ch = mk('cq-sc', { legend: { top: 0 }, grid: { top: 48, bottom: 34, left: 56 }, tooltip: { trigger: 'item', formatter: function (p) { var g = p.data.g; return '<b>' + esc(fundName(g.f)) + '</b><br>Cotistas: ' + num(g.c12) + ' → ' + num(g.c0) + ' (' + spct(g.gc, 0) + ')<br>Captação 12m: ' + brl(g.f.captacao_12m) + ' (' + spct(g.org, 0) + ' do PL)<br>Patrimônio: ' + brl(g.f.pl); } },
+          xAxis: { type: 'value', name: 'variação de cotistas em 12 meses', nameLocation: 'middle', nameGap: 24, nameTextStyle: { color: css('--muted') }, axisLabel: { formatter: pctAxis(0) } }, yAxis: { type: 'value', name: 'captação 12m / PL', nameLocation: 'middle', nameGap: 46, nameTextStyle: { color: css('--muted') }, axisLabel: { formatter: pctAxis(0) } },
+          series: cs.map(function (q) { return { name: nomes[q], type: 'scatter', color: cor[q], itemStyle: { opacity: .75 }, symbolSize: function (v, p) { return Math.max(6, Math.min(40, Math.sqrt((p.data.g.f.pl || 0) / 1e6) * 0.9)); }, data: Q.filter(function (g) { return quad(g) === q; }).map(function (g) { return { value: [clip(g.gc), clip(g.org)], g: g }; }) }; }) });
+        if (ch) ch.on('click', function (p) { if (p.data && p.data.g) location.hash = 'fundo-' + p.data.g.f.id; });
+      });
+
+      // de onde veio o crescimento do patrimônio
+      var D2 = G.filter(function (g) { return g.org != null && g.mkt != null && (g.f.pl || 0) > 5e7; });
+      var porRend = D2.filter(function (g) { return g.gpl > 0.1 && g.org <= 0; }).sort(function (a2, b2) { return b2.gpl - a2.gpl; });
+      var porCapt = D2.filter(function (g) { return g.org > 0.2; }).sort(function (a2, b2) { return b2.org - a2.org; });
+      var somaPL12 = D2.reduce(function (s2, g) { return s2 + g.f.pl_12m_atras; }, 0), somaCap = D2.reduce(function (s2, g) { return s2 + g.f.captacao_12m; }, 0), somaPL = D2.reduce(function (s2, g) { return s2 + g.f.pl; }, 0);
+      out.push(sec('cresc', 'Crescimento: captação ou rendimento?',
+        'Nos ' + num(D2.length) + ' fundos com cotistas e captação informados, o patrimônio foi de ' + brl(somaPL12) + ' para ' + brl(somaPL) + ' em 12 meses (' + spct(somaPL / somaPL12 - 1, 0) + '). Captação líquida explica ' + brl(somaCap) + ' e o resto, ' + brl(somaPL - somaPL12 - somaCap) + ', veio do rendimento das carteiras. ' + num(porRend.length) + ' fundos cresceram mais de 10% sem captar nada: o patrimônio subiu só porque a cota subiu, enquanto o dinheiro saía ou ficava parado.',
+        '<div class="chart" id="cg-bar"></div><div class="grid2"><div>' +
+        tab(['Cresceu captando', 'Patrimônio 12m', 'Captação', 'Rendimento', 'Cotistas 12m'], porCapt.slice(0, 10).map(function (g) { return [lk(g.f), spct(g.gpl, 0), '<span class="pos">' + spct(g.org, 0) + '</span>', spct(g.mkt, 0), '<span class="' + tone(g.gc) + '">' + spct(g.gc, 0) + '</span>']; })) + '</div><div>' +
+        tab(['Cresceu só pela cota', 'Patrimônio 12m', 'Captação', 'Rendimento', 'Cotistas 12m'], porRend.slice(0, 10).map(function (g) { return [lk(g.f), spct(g.gpl, 0), '<span class="' + tone(g.org) + '">' + spct(g.org, 0) + '</span>', spct(g.mkt, 0), '<span class="' + tone(g.gc) + '">' + spct(g.gc, 0) + '</span>']; })) + '</div></div>',
+        'Variação do patrimônio = captação líquida + rendimento (por diferença). Captação e rendimento em % do patrimônio de 12 meses atrás. Fundos com mais de R$ 50 milhões.'));
+      charts.push(function () {
+        var cats = CATS.filter(function (c) { return D2.some(function (g) { return g.f.cat === c; }); });
+        function sum(c, k) { var xs = D2.filter(function (g) { return g.f.cat === c; }); var b = xs.reduce(function (s2, g) { return s2 + g.f.pl_12m_atras; }, 0); return b ? xs.reduce(function (s2, g) { return s2 + (k === 'cap' ? g.f.captacao_12m : g.f.pl - g.f.pl_12m_atras - g.f.captacao_12m); }, 0) / b : null; }
+        mk('cg-bar', { legend: { top: 0 }, grid: { top: 40 }, tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: function (x) { return spct(x, 1); } }, xAxis: { type: 'category', data: cats }, yAxis: { type: 'value', axisLabel: { formatter: pctAxis(0) } },
+          series: [{ name: 'Captação líquida', type: 'bar', stack: 'g', color: css('--c1'), data: cats.map(function (c) { return sum(c, 'cap'); }) }, { name: 'Rendimento', type: 'bar', stack: 'g', color: css('--c3'), data: cats.map(function (c) { return sum(c, 'rend'); }) }] });
+      });
+
+      // o investidor persegue retorno?
+      var P2 = G.filter(function (g) { return g.f.r_12m != null && g.f.b_12m != null; });
+      function rank(a3) { var o = a3.map(function (v, i) { return [v, i]; }).sort(function (x, y) { return x[0] - y[0]; }), rr = new Array(a3.length); o.forEach(function (x, k) { rr[x[1]] = k; }); return rr; }
+      function pear(x, y) { var n = x.length, mx = 0, my = 0, i2; for (i2 = 0; i2 < n; i2++) { mx += x[i2]; my += y[i2]; } mx /= n; my /= n; var a3 = 0, bx = 0, by = 0; for (i2 = 0; i2 < n; i2++) { a3 += (x[i2] - mx) * (y[i2] - my); bx += (x[i2] - mx) * (x[i2] - mx); by += (y[i2] - my) * (y[i2] - my); } return a3 / Math.sqrt(bx * by); }
+      var rho = P2.length > 10 ? pear(rank(P2.map(function (g) { return g.f.r_12m - g.f.b_12m; })), rank(P2.map(function (g) { return g.gc; }))) : null;
+      function med(a3) { a3 = a3.slice().sort(function (x, y) { return x - y; }); return a3.length ? a3[Math.floor(a3.length / 2)] : null; }
+      var mAcima = med(P2.filter(function (g) { return g.f.r_12m >= g.f.b_12m; }).map(function (g) { return g.gc; })), mAbaixo = med(P2.filter(function (g) { return g.f.r_12m < g.f.b_12m; }).map(function (g) { return g.gc; }));
+      var fiel = G.filter(function (g) { return g.gc36 != null && g.gc36 > 0 && g.f.r_36m != null && g.f.b_36m != null && g.f.r_36m < g.f.b_36m; }).sort(function (a2, b2) { return b2.gc36 - a2.gc36; });
+      out.push(sec('chase', 'O cotista segue o retorno?',
+        'Entre ' + num(P2.length) + ' fundos, a correlação de postos entre o resultado contra o benchmark e a variação de cotistas em 12 meses é ' + (rho == null ? '—' : c2(rho)) + (rho == null ? '' : Math.abs(rho) < 0.2 ? ' (fraca: o número de cotistas quase não responde ao desempenho recente)' : rho > 0 ? ' (positiva: quem vai melhor ganha mais cotistas)' : ' (negativa)') + '. Na mediana, fundos acima do benchmark mudaram ' + spct(mAcima, 0) + ' em cotistas e os abaixo, ' + spct(mAbaixo, 0) + '. ' + num(fiel.length) + ' fundos ganharam cotistas em 3 anos mesmo ficando abaixo do benchmark nesse período, o que costuma indicar força de distribuição mais do que de gestão.',
+        tab(['Cresce em cotistas mesmo abaixo do benchmark', 'Cotistas 36m', 'Contra bench. 36m', 'Cotistas'], fiel.slice(0, 12).map(function (g) { return [lk(g.f), '<span class="pos">' + spct(g.gc36, 0) + '</span>', '<span class="neg">' + pp(g.f.r_36m - g.f.b_36m) + '</span>', num(g.c0)]; }))));
+
+      // cotistas da gestora ao longo do tempo
+      out.push(sec('base', 'Base de cotistas da gestora',
+        'Soma dos cotistas informados por fundo, por categoria (sem previdência e ETFs). Uma pessoa com dois fundos conta duas vezes, então é número de posições, não de clientes.',
+        '<div class="chart" id="cb-line"></div>'));
+      charts.push(function () {
+        var ms = null; G.forEach(function (g) { var m = T.series[g.f.id].m; if (!ms || m.length > ms.length) ms = m; });
+        var cats = CATS.filter(function (c) { return G.some(function (g) { return g.f.cat === c; }); });
+        mk('cb-line', { legend: { top: 0 }, grid: { top: 40 }, tooltip: { trigger: 'axis', valueFormatter: num }, xAxis: { type: 'category', data: ms.map(mlabel), boundaryGap: false }, yAxis: { type: 'value', axisLabel: { formatter: function (v) { return num(v / 1000) + ' mil'; } } },
+          series: cats.map(function (c) { var arr = ms.map(function () { return 0; }); F.forEach(function (f) { var sr = T.series[f.id]; if (f.prev || f.cat !== c || f.cat === 'ETFs' || !sr || !sr.cot) return; var ult = null, jl = -1; sr.m.forEach(function (m, k) { var j = ms.indexOf(m); if (j >= 0 && sr.cot[k]) { arr[j] += sr.cot[k]; ult = sr.cot[k]; jl = j; } });
+            // último mês ainda sem informe de alguns fundos: repete o último valor (até 3 meses)
+            if (ult && jl >= ms.length - 4) for (var j2 = jl + 1; j2 < ms.length; j2++) arr[j2] += ult; }); return { name: c, type: 'line', stack: 'c', symbol: 'none', areaStyle: { opacity: .8 }, lineStyle: { width: 0 }, color: catColor(c), data: arr }; }) });
+      });
+
+      // 7. receita concentrada e fundos pequenos
+      var rv = F.filter(function (f) { return rev12(f); }).map(function (f) { return { f: f, v: bruto(rev12(f)) }; }).sort(function (a2, b2) { return b2.v - a2.v; });
+      var rTot = rv.reduce(function (s2, x) { return s2 + x.v; }, 0), r10 = rv.slice(0, 10).reduce(function (s2, x) { return s2 + x.v; }, 0);
+      var hoje = idx.ultima_data;
+      var peq = F.filter(function (f) { return f.pl != null && f.pl < 2e7 && f.inicio && f.inicio < String(+hoje.slice(0, 4) - 2) + hoje.slice(4); }).sort(function (a2, b2) { return a2.pl - b2.pl; });
+      out.push(sec('conc', 'Receita concentrada e fundos pequenos demais',
+        'Os 10 produtos que mais geram taxa respondem por ' + pct(r10 / rTot, 0) + ' da receita bruta estimada de ' + brl(rTot) + ' em 12 meses. Na outra ponta, ' + num(peq.length) + ' fundos com mais de 2 anos têm menos de R$ 20 milhões: costumam ter custo fixo alto para o tamanho e são candidatos a fusão ou encerramento.',
+        '<div class="grid2"><div>' + tab(['Mais receita', 'Receita 12m', 'Parte do total'], rv.slice(0, 10).map(function (x) { return [lk(x.f), brl(x.v), pct(x.v / rTot, 1)]; })) + '</div><div>' +
+        tab(['Pequeno e antigo', 'Patrimônio', 'Início'], peq.slice(0, 12).map(function (f) { return [lk(f), brl(f.pl), dbr(f.inicio)]; })) + '</div></div>'));
+
+      // 8. destaques positivos
+      var best = [];
+      CATS.forEach(function (c) { var fs = F.filter(function (f) { return f.cat === c && f.sharpe_12m != null && f.r_12m != null && f.b_12m != null && (f.pl || 0) > 3e7; }).sort(function (a2, b2) { return b2.sharpe_12m - a2.sharpe_12m; }); if (fs.length >= 3) best.push(fs[0]); });
+      out.push(sec('bons', 'O melhor risco-retorno de cada categoria',
+        'Maior Sharpe em 12 meses (retorno acima do CDI por unidade de volatilidade) em cada categoria, entre fundos com R$ 30 milhões ou mais.',
+        tab(['Fundo', 'Sharpe 12m', 'Ret. 12m', 'Contra bench. 12m', 'Vol. 12m', 'Taxa adm'], best.map(function (f) { return [lk(f), n2(f.sharpe_12m), spct(f.r_12m), '<span class="' + tone(f.r_12m - f.b_12m) + '">' + pp(f.r_12m - f.b_12m) + '</span>', pct(f.vol_12m), tx(f)]; }))));
+
+      app.innerHTML = '<section class="card"><div class="head"><div><h2>Conclusões</h2><p>Leituras automáticas a partir dos dados do app, recalculadas a cada atualização. São pontos de partida para investigar, não recomendação de investimento. Respeitam a escolha de previdência acima; retornos usam as janelas fixas de 12, 24 e 36 meses, e carteiras e correlação usam ' + mlabel(C.mes_ref) + ' e as últimas ' + R.semanas + ' semanas.</p></div></div>' +
+        '<div class="chips">' + resumo.map(function (x) { return '<a class="chip" href="#" data-goto="cc-' + x[1] + '">' + esc(x[0]) + '</a>'; }).join('') + '</div></section>' + out.join('');
+      charts.forEach(function (fn) { try { fn(); } catch (e) { console.error(e); } });
+      app.querySelectorAll('[data-goto]').forEach(function (a2) { a2.addEventListener('click', function (e) { e.preventDefault(); var el = document.getElementById(a2.dataset.goto); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }); });
+    }).catch(function (e) { app.innerHTML = '<div class="card"><h3>Não consegui montar as conclusões</h3><p class="muted">' + esc(e.message) + '</p></div>'; });
   }
 
   // ------------------------------------------------------------ termômetro
