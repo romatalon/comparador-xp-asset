@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-INICIO = "2024-01"
+INICIO = "2019-01"
 
 
 def _ultimo(s, d0, meses):

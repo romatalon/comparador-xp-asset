@@ -51,6 +51,11 @@ CAT_APLIC = {
 }
 
 
+# formato anterior à Resolução 175 (até 2023): mesmos campos com outro nome
+RENOMEAR = {"CNPJ_FUNDO": "CNPJ_FUNDO_CLASSE", "TP_FUNDO": "TP_FUNDO_CLASSE", "CNPJ_FUNDO_COTA": "CNPJ_FUNDO_CLASSE_COTA",
+            "NM_FUNDO_COTA": "NM_FUNDO_CLASSE_SUBCLASSE_COTA"}
+
+
 def _cat(tp_aplic, tp_ativo, blk):
     c = CAT_APLIC.get(tp_aplic)
     if c:
@@ -71,9 +76,18 @@ def _ler_mes(args):
             continue
         if "cda_fie" in name:
             continue
-        df = pd.read_csv(z.open(name), sep=";", encoding="latin1", dtype=str, on_bad_lines="skip", engine="c", low_memory=False, quoting=3)
-        df["cnpj"] = _d(df.CNPJ_FUNDO_CLASSE)
-        df = df[df.cnpj.isin(alvos)]
+        # arquivos anuais (HIST, até 2022) são grandes: lê em blocos e filtra pelos CNPJs da XP
+        partes = []
+        for ch in pd.read_csv(z.open(name), sep=";", encoding="latin1", dtype=str, on_bad_lines="skip", engine="c",
+                              low_memory=False, quoting=3, chunksize=400_000):
+            ch = ch.rename(columns=RENOMEAR)
+            ch["cnpj"] = _d(ch.CNPJ_FUNDO_CLASSE)
+            ch = ch[ch.cnpj.isin(alvos)]
+            if len(ch):
+                partes.append(ch)
+        if not partes:
+            continue
+        df = pd.concat(partes, ignore_index=True)
         if df.empty:
             continue
         if "_PL_" in name:
@@ -137,9 +151,12 @@ def _ler_mes(args):
 
 
 def extrair(dir_cda, alvos, saida, workers=4):
-    files = sorted(glob.glob(f"{dir_cda}/cda_fi_*.zip"))
+    files = sorted(glob.glob(f"{dir_cda}/cda_fi_*.zip")) + sorted(glob.glob(f"{dir_cda}_hist/cda_fi_*.zip"))
+    # anuais primeiro (são os mais lentos), para equilibrar os processos
+    files.sort(key=lambda f: (len(f.split("_")[-1]) > 8, f))
     with ProcessPoolExecutor(workers) as ex:
         parts = list(ex.map(_ler_mes, [(f, set(alvos)) for f in files]))
+    parts = [p for p in parts if len(p)]
     df = pd.concat([p for p in parts if len(p)], ignore_index=True)
     df["dt"] = pd.to_datetime(df.dt).dt.to_period("M").dt.to_timestamp("M")
     df["cat"] = [_cat(a, t, b) for a, t, b in zip(df.tp_aplic, df.tp_ativo, df.blk)]

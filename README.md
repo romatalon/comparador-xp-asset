@@ -20,7 +20,7 @@ custos e receita estimada da gestora. Só usa dados públicos e gratuitos.
 - **Comparar:** até 6 produtos e qualquer índice, lado a lado.
 - **Receita da gestora:** controles para a parte da taxa que fica com a gestora, receita por categoria, por CNPJ de
   gestora, taxa média ponderada, receita anual e ranking.
-- **Carteiras:** composição declarada à CVM (CDA) mês a mês desde jan/2024. Quatro visões: toda a gestora (onde está
+- **Carteiras:** composição declarada à CVM (CDA) mês a mês desde jan/2019. Quatro visões: toda a gestora (onde está
   o dinheiro, as 25 maiores posições mês a mês, retorno por tipo de ativo contra índices, alfa por tipo de ativo,
   subcategoria e categoria do fundo, ativos que mais somaram e tiraram), por fundo (composição, mapa ativo a ativo,
   permanência ponderada pelo tempo, alfa por ativo/tipo/subcategoria contra o benchmark do fundo), sobreposição
@@ -140,6 +140,17 @@ IFIX (XFIX11), small caps (SMAL11), dividendos (DIVO11), ações China (MCHI), a
   posições confidenciais. Usa o último mês em que 90% dos fundos tinham menos de 20% em confidencial; fundos ainda com
   10% ou mais em confidencial usam a carteira mais recente sem isso (até 6 meses antes).
 - **Correlação:** retornos semanais da cota nas últimas 104 semanas, ordenados por agrupamento hierárquico.
+
+### Previdência: incluir, excluir ou juntar
+
+Um seletor no topo do app vale para todas as abas (menos Comparar, onde você escolhe os fundos):
+- **Incluir:** todos os produtos, cada um com o próprio patrimônio.
+- **Excluir:** os fundos de previdência saem de todas as análises, inclusive da visão consolidada das carteiras.
+- **Juntar com o fundo espelho:** um fundo de previdência que replica um fundo aberto da casa entra junto dele. É espelho
+  quando aplica 50% ou mais do patrimônio em cotas do fundo aberto, ou quando a carteira aberta até o ativo final tem 85%
+  ou mais em comum com ele. Neste modo, o dinheiro de um fundo da casa aplicado em outro fundo da casa (o espelho que
+  compra cota do fundo aberto, por exemplo) é descontado do patrimônio agregado e da visão consolidada das carteiras,
+  para não ser contado duas vezes.
 
 ### Termômetro
 

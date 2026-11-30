@@ -6,8 +6,9 @@
     if (saved.shareAdm != null) state.shareAdm = saved.shareAdm;
     if (saved.sharePerf != null) state.sharePerf = saved.sharePerf;
     if (Array.isArray(saved.cmp)) state.cmp = saved.cmp.slice(0, 6);
+    if (saved.prevMode) state.prevMode = saved.prevMode;
   } catch (e) { /* sem armazenamento */ }
-  function savePrefs() { try { localStorage.setItem('xpa-prefs', JSON.stringify({ shareAdm: state.shareAdm, sharePerf: state.sharePerf, cmp: state.cmp })); } catch (e) { } }
+  function savePrefs() { try { localStorage.setItem('xpa-prefs', JSON.stringify({ shareAdm: state.shareAdm, sharePerf: state.sharePerf, cmp: state.cmp, prevMode: state.prevMode })); } catch (e) { } }
 
   var CATS = ['Renda fixa', 'Multimercado', 'Ações', 'Previdência', 'ETFs', 'FIIs', 'Cambial', 'Ações (FGTS)', 'Outros'];
   var MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -124,12 +125,15 @@
   function route() {
     disposeCharts();
     var h = (location.hash || '#visao').slice(1);
-    loadIdx().then(function (idx) {
+    var mode = state.prevMode || 'incluir';
+    loadIdx().then(function (idx0) { return (mode === 'juntar' ? loadCart() : Promise.resolve(null)).then(function (C) { return { idx0: idx0, idx: viewIdx(idx0, C) }; }); }).then(function (r) {
+      var idx = r.idx;
+      prevBar();
       document.getElementById('asof').textContent = idx.fundos.length + ' produtos da XP Asset · dados até ' + dbr(idx.ultima_data) + ' · gerado em ' + idx.gerado_em.replace(/(\d{4})-(\d\d)-(\d\d)/, '$3/$2/$1');
       if (h.indexOf('fundo-') === 0) { setNav('fundos'); return renderFund(h.slice(6)); }
       setNav(h);
       if (h === 'fundos') return renderList(idx);
-      if (h === 'comparar') return renderCompare(idx);
+      if (h === 'comparar') return renderCompare(r.idx0);
       if (h === 'gestora') return renderGestora(idx);
       if (h.indexOf('carteira-') === 0) { setNav('carteiras'); state.cartView = 'fundo'; state.cartFund = h.slice(9); return renderCarteiras(idx); }
       if (h === 'carteiras') return renderCarteiras(idx);
@@ -141,6 +145,49 @@
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', route);
+
+  // ------------------------------------------------------------ previdência: incluir, excluir ou juntar com o fundo espelho
+  function prevBar() {
+    var el = document.getElementById('prevbar');
+    if (!el) { el = document.createElement('div'); el.id = 'prevbar'; el.className = 'controls'; var b = document.getElementById('aviso'); b.parentNode.insertBefore(el, b.nextSibling); }
+    var m = state.prevMode || 'incluir';
+    el.innerHTML = '<span class="small muted" style="font-weight:600">Previdência nas análises:</span>' + chipRow('data-pm', [['incluir', 'Incluir'], ['excluir', 'Excluir'], ['juntar', 'Juntar com o fundo espelho']], m, 'Previdência nas análises') +
+      '<span class="small muted">' + (m === 'excluir' ? 'Fundos de previdência fora de todas as abas.' : m === 'juntar' ? 'Previdência que replica um fundo aberto entra junto dele; dinheiro de um fundo da casa aplicado em outro não é contado duas vezes.' : 'Todos os produtos, cada um com o próprio patrimônio.') + '</span>';
+    el.querySelectorAll('[data-pm]').forEach(function (b) { b.addEventListener('click', function () { state.prevMode = b.dataset.pm; savePrefs(); route(); }); });
+  }
+  function viewIdx(idx, C) {
+    var mode = state.prevMode || 'incluir';
+    if (mode === 'incluir') return idx;
+    var v = Object.assign({}, idx), A = Object.assign({}, idx.agregados);
+    if (mode === 'excluir') {
+      v.fundos = idx.fundos.filter(function (f) { return !f.prev; });
+      ['pl_cat', 'fl_cat', 'rev_cat'].forEach(function (k) { var o = {}; Object.keys(A[k]).forEach(function (c) { if (c !== 'Previdência') o[c] = A[k][c]; }); A[k] = o; });
+    } else if (C) {
+      var esp = C.espelhos || [], porBase = {}, espelho = {};
+      esp.forEach(function (e) { espelho[e.prev] = e; (porBase[e.base] = porBase[e.base] || []).push(e); });
+      var byId = {}; idx.fundos.forEach(function (f) { byId[f.id] = f; });
+      v.fundos = idx.fundos.filter(function (f) { return !(espelho[f.id] && byId[espelho[f.id].base]); }).map(function (f) {
+        var ms = (porBase[f.id] || []).filter(function (e) { return byId[e.prev]; });
+        if (!ms.length) return f;
+        var g = Object.assign({}, f), plm = 0, dupm = 0;
+        ms.forEach(function (e) { var p = byId[e.prev]; plm += p.pl || 0; dupm += e.dup_rs || 0; g.captacao_12m = (g.captacao_12m || 0) + (p.captacao_12m || 0); });
+        g.pl_proprio = f.pl; g.pl = (f.pl || 0) + plm - dupm; g.espelhos = ms.map(function (e) { return byId[e.prev]; });
+        return g;
+      });
+      // patrimônio agregado sem dupla contagem (fundo da casa aplicado em outro fundo da casa)
+      if (C.dup && C.dup.cat) {
+        var mi = {}; C.meses.forEach(function (m, i) { mi[m] = i; });
+        var o = {};
+        Object.keys(A.pl_cat).forEach(function (c) {
+          var d = C.dup.cat[c];
+          o[c] = !d ? A.pl_cat[c] : A.pl_cat[c].map(function (x, i) { var m = A.pl_m[i], k = mi[m]; if (k == null) k = m > C.meses[C.meses.length - 1] ? C.meses.length - 1 : -1; return x == null ? x : Math.max(0, x - (k >= 0 ? d[k] || 0 : 0)); });
+        });
+        A.pl_cat = o;
+      }
+    }
+    v.agregados = A;
+    return v;
+  }
 
   function sliders(onchange) {
     var html = '<div class="sliders">' +
@@ -369,7 +416,7 @@
       document.getElementById('tb').innerHTML = rows.map(function (f) {
         var exc = val(f, 'exc'), r = rev12(f);
         return '<tr><td><input type="checkbox" aria-label="Comparar" data-id="' + f.id + '"' + (state.cmp.indexOf(f.id) >= 0 ? ' checked' : '') + '></td>' +
-          '<td><a class="fname" href="#fundo-' + f.id + '">' + esc(fundName(f)) + '<span class="fsub">' + esc(f.cat + ' · ' + f.sub) + (f.prev ? ' · previdência' : '') + ' · ' + esc(f.bench_nome) + '</span></a></td>' +
+          '<td><a class="fname" href="#fundo-' + f.id + '">' + esc(fundName(f)) + '<span class="fsub">' + esc(f.cat + ' · ' + f.sub) + (f.prev ? ' · previdência' : '') + ' · ' + esc(f.bench_nome) + (f.espelhos ? ' · inclui ' + f.espelhos.length + ' previdência' + (f.espelhos.length > 1 ? 's' : '') + ' espelho (' + brl(f.pl_proprio) + ' no próprio fundo)' : '') + '</span></a></td>' +
           '<td class="num">' + brl(f.pl) + '</td><td class="num">' + (f.adm == null ? '<span class="muted">n/d</span>' : f.adm.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%') + '</td><td class="num">' + (f.perf ? f.perf.toLocaleString('pt-BR') + '%' : f.perf === 0 ? '0' : '—') + '</td>' +
           '<td class="num ' + tone(f.r_12m) + '">' + spct(f.r_12m) + '</td><td class="num">' + spct(f.b_12m) + '</td><td class="num ' + tone(exc) + '">' + pp(exc) + '</td>' +
           '<td class="num ' + tone(f.r_36m) + '">' + spct(f.r_36m) + '</td><td class="num">' + pct(f.vol_12m) + '</td><td class="num neg">' + pct(f.mdd) + '</td><td class="num">' + (f.sharpe_12m == null ? '—' : f.sharpe_12m.toLocaleString('pt-BR', { maximumFractionDigits: 2 })) + '</td>' +
@@ -636,6 +683,7 @@
   }
 
   function cartConsol(idx, C, body) {
+    C = Object.assign({}, C, (C.modos && C.modos[state.prevMode]) || {});
     var M = C.meses, ir = M.indexOf(C.mes_ref);
     var tot = Object.keys(C.cat_rs).reduce(function (s, c) { return s + (C.cat_rs[c][ir] || 0); }, 0);
     var alfaTot = C.alfa_sub.reduce(function (s, x) { return s + x.alfa_rs; }, 0);
@@ -817,7 +865,7 @@
       grid: { top: 8, bottom: 60, left: 8, right: 8 }, xAxis: { type: 'category', data: names, axisLabel: { show: !nw, rotate: 60, fontSize: 9.5, interval: 0 } }, yAxis: { type: 'category', data: names.slice().reverse(), axisLabel: { fontSize: 9.5, interval: 0 } },
       visualMap: { min: mn, max: mx, orient: 'horizontal', left: 'center', bottom: 0, itemHeight: 140, inRange: { color: colors }, textStyle: { color: css('--muted') }, formatter: function (x) { return fmt(x); } },
       series: [{ type: 'heatmap', data: hd }] });
-    if (c) c.on('click', function (p) { var a = sub[sub.length - 1 - p.value[1]].f, b = sub[p.value[0]].f; state.pairA = a.id; state.pairB = b.id; var s = document.getElementById('pair'); if (s) s.dispatchEvent(new Event('refresh')); });
+    if (c) c.on('click', function (p) { var a = sub[sub.length - 1 - p.value[1]].f, b = sub[p.value[0]].f; state.pairA = a.id; state.pairB = b.id; var s = document.getElementById('pair') || document.getElementById('cpair'); if (s) { s.dispatchEvent(new Event('refresh')); s.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
     return c;
   }
 
@@ -918,19 +966,62 @@
     var S = C.sobrep, so = {}; S.ids.forEach(function (id, k) { so[id] = k; });
     function difer(p) { var a = ids[p[0]], b = ids[p[1]]; if (so[a] != null && so[b] != null) return S.m[so[a]][so[b]] < 500; var na = shortName(fById(idx, a).nome), nb = shortName(fById(idx, b).nome); return na.split(' ').slice(0, 2).join(' ') !== nb.split(' ').slice(0, 2).join(' '); }
     var neg = pairs.filter(function (p) { return p[2] < 0; }), pos = pairs.filter(function (p) { return p[2] > 0 && difer(p); }).reverse();
-    function rowHtml(p) { var a = fById(idx, ids[p[0]]), b = fById(idx, ids[p[1]]); return '<tr><td><a class="fname" href="#fundo-' + a.id + '">' + esc(trunc(fundName(a), 50)) + '</a><span class="fsub">' + esc(a.cat) + '</span></td><td><a class="fname" href="#fundo-' + b.id + '">' + esc(trunc(fundName(b), 50)) + '</a><span class="fsub">' + esc(b.cat) + '</span></td><td class="num">' + (p[2] / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</td></tr>'; }
+    function rowHtml(p) { var a = fById(idx, ids[p[0]]), b = fById(idx, ids[p[1]]); return '<tr data-cp="' + a.id + ',' + b.id + '" style="cursor:pointer" title="Clique para comparar"><td><span class="fname">' + esc(trunc(fundName(a), 50)) + '</span><span class="fsub">' + esc(a.cat) + ' · <a href="#fundo-' + a.id + '" title="Abrir a página do fundo">página</a></span></td><td><span class="fname">' + esc(trunc(fundName(b), 50)) + '</span><span class="fsub">' + esc(b.cat) + ' · <a href="#fundo-' + b.id + '" title="Abrir a página do fundo">página</a></span></td><td class="num">' + (p[2] / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</td></tr>'; }
     function tab(t, rows, id) { return '<section class="card"><div class="head"><div><h3>' + t + '</h3><p>' + num(rows.length) + ' pares. Role a lista para ver mais.</p></div></div><div class="scroll" id="' + id + '" style="max-height:560px;overflow-y:auto"><table><thead><tr><th>Fundo A</th><th>Fundo B</th><th class="num">Correlação</th></tr></thead><tbody></tbody></table><p class="small muted" style="padding:8px" data-fim></p></div></section>'; }
     function infinite(id, rows) {
       var box = document.getElementById(id), tb = box.querySelector('tbody'), fim = box.querySelector('[data-fim]'), n = 0;
       function more() { if (n >= rows.length) return; var h = ''; rows.slice(n, n + 25).forEach(function (p) { h += rowHtml(p); }); n = Math.min(rows.length, n + 25); tb.insertAdjacentHTML('beforeend', h); fim.textContent = n < rows.length ? 'Mostrando ' + num(n) + ' de ' + num(rows.length) + '…' : (rows.length ? 'Fim da lista.' : 'Nenhum par.'); }
+      box.addEventListener('click', function (e) { if (e.target.closest('a')) return; var tr = e.target.closest('[data-cp]'); if (!tr) return; var p = tr.dataset.cp.split(','); state.pairA = p[0]; state.pairB = p[1]; drawCPair(); document.getElementById('cpair').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
       box.addEventListener('scroll', function () { if (box.scrollTop + box.clientHeight > box.scrollHeight - 120) more(); });
       more(); more();
     }
     body.innerHTML = '<section class="card"><div class="head"><div><h3>Correlação entre fundos</h3><p>Retornos semanais das cotas nas últimas ' + R.semanas + ' semanas. Fundos parecidos ficam lado a lado (agrupamento hierárquico). Verde: andam juntos. Vermelho: andam em direções opostas. Mostra os ' + (narrow() ? 20 : 35) + ' maiores fundos do filtro.</p></div>' + catSelect(idx, ids, cat, 'cor-cat') + '</div><div class="chart" id="cor-heat" style="height:min(900px,calc(100vw + 120px))"></div></section>' +
       '<section class="card"><div class="head"><div><h3>Todas as correlações contra o tamanho</h3><p>Cada ponto é um par de fundos (' + num(pairs.length) + ' pares). X: correlação. Y: patrimônio, em escala log. Cores separam pares da mesma categoria e de categorias diferentes.</p></div>' + chipRow('data-ysc', [['soma', 'Soma dos dois patrimônios'], ['menor', 'Patrimônio do menor']], state.corY || 'soma', 'Eixo Y') + '</div><div class="chart tall" id="cor-sc"></div></section>' +
+      '<section class="card" id="cpair"></section>' +
       '<p class="small muted">À esquerda, pares com correlação positiva e menos de 50% da carteira em comum (estratégias que parecem distintas e, na prática, se mexem igual), do maior para o menor. À direita, todos os pares com correlação negativa, do mais negativo para o menos.</p><div class="grid2">' + tab('Andam juntos com carteiras diferentes', pos, 'cor-pos') + tab('Pares que mais se compensam', neg, 'cor-neg') + '</div>' + cartNota();
     document.getElementById('cor-cat').addEventListener('change', function (e) { state.corCat = e.target.value; disposeCharts(); cartCorr(idx, C, body); });
     infinite('cor-pos', pos); infinite('cor-neg', neg);
+    // comparação de dois fundos: clique no mapa, na dispersão ou numa linha das listas
+    var cpel = document.getElementById('cpair');
+    if (!state.pairA || ids.indexOf(state.pairA) < 0 || ids.indexOf(state.pairB) < 0) { var p0 = pos[0] || pairs[0]; if (p0) { state.pairA = ids[p0[0]]; state.pairB = ids[p0[1]]; } }
+    function drawCPair() {
+      state.charts = state.charts.filter(function (c) { if (c._cp) { c.dispose(); return false; } return true; });
+      var ia = ids.indexOf(state.pairA), ib = ids.indexOf(state.pairB);
+      var opts = function (cur) { return fundOptions(idx, ids, cur); };
+      var so_ = (so[state.pairA] != null && so[state.pairB] != null) ? S.m[so[state.pairA]][so[state.pairB]] / 1000 : null;
+      cpel.innerHTML = '<div class="head"><div><h3>Comparar dois fundos</h3><p>Escolha aqui ou clique numa célula do mapa, num ponto da dispersão ou numa linha das listas.</p></div></div>' +
+        '<div class="controls"><select id="cpa" style="flex:1;min-width:0">' + opts(state.pairA) + '</select><select id="cpb" style="flex:1;min-width:0">' + opts(state.pairB) + '</select></div>' +
+        (ia >= 0 && ib >= 0 ? '<div class="kpis">' + kpi('Correlação', (R.m[ia][ib] / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), R.semanas + ' semanas') +
+          kpi('Carteira em comum', so_ == null ? '—' : pct(so_, 0), so_ == null ? 'sem carteira comparável' : '<a href="#" id="cp-sob">ver ativos em comum</a>') + '<div class="kpi" id="cp-k3"></div></div>' +
+          '<div class="chart" id="cp-ch"></div><div class="chart short" id="cp-rc"></div>' : '<p class="muted">Escolha dois fundos com correlação calculada.</p>');
+      document.getElementById('cpa').addEventListener('change', function (e) { state.pairA = e.target.value; drawCPair(); });
+      document.getElementById('cpb').addEventListener('change', function (e) { state.pairB = e.target.value; drawCPair(); });
+      var lk = document.getElementById('cp-sob'); if (lk) lk.addEventListener('click', function (e) { e.preventDefault(); state.cartView = 'sobrep'; disposeCharts(); renderCarteiras(idx); });
+      if (ia < 0 || ib < 0) return;
+      var A0 = state.pairA, B0 = state.pairB;
+      Promise.all([loadFund(A0), loadFund(B0)]).then(function (r) {
+        if (state.pairA !== A0 || state.pairB !== B0) return;
+        function semanal(f) { var o = {}; f.s.d.forEach(function (d, i) { var dt = new Date(d + 'T12:00:00'); var fri = new Date(dt); fri.setDate(dt.getDate() + ((5 - dt.getDay() + 7) % 7)); o[fri.toISOString().slice(0, 10)] = f.s.cota[i]; }); return o; }
+        var wa = semanal(r[0]), wb = semanal(r[1]);
+        var ds = Object.keys(wa).filter(function (d) { return wb[d] != null && wa[d] != null; }).sort().slice(-(R.semanas + 1));
+        if (ds.length < 10) return;
+        var a0 = wa[ds[0]], b0 = wb[ds[0]];
+        var c1 = mk('cp-ch', { xAxis: { type: 'category', data: ds.map(dbr) }, yAxis: { type: 'value', scale: true }, tooltip: { valueFormatter: function (x) { return x == null ? '—' : x.toFixed(1); } }, grid: { top: 40 },
+          series: [{ name: trunc(fundName(r[0]), 40), type: 'line', symbol: 'none', color: css('--c1'), data: ds.map(function (d) { return wa[d] / a0 * 100; }) },
+                   { name: trunc(fundName(r[1]), 40), type: 'line', symbol: 'none', color: css('--c2'), data: ds.map(function (d) { return wb[d] / b0 * 100; }) }] });
+        var ra = [], rb = [];
+        for (var i = 1; i < ds.length; i++) { ra.push(wa[ds[i]] / wa[ds[i - 1]] - 1); rb.push(wb[ds[i]] / wb[ds[i - 1]] - 1); }
+        function corr(x, y) { var n = x.length, mx = 0, my = 0; for (var i = 0; i < n; i++) { mx += x[i]; my += y[i]; } mx /= n; my /= n; var sxy = 0, sx = 0, sy = 0; for (i = 0; i < n; i++) { sxy += (x[i] - mx) * (y[i] - my); sx += (x[i] - mx) * (x[i] - mx); sy += (y[i] - my) * (y[i] - my); } return sx && sy ? sxy / Math.sqrt(sx * sy) : null; }
+        var rc = ra.map(function (_, i) { return i < 25 ? null : corr(ra.slice(i - 25, i + 1), rb.slice(i - 25, i + 1)); });
+        var dif = ra.map(function (x, i) { return Math.abs(x - rb[i]); });
+        var k3 = document.getElementById('cp-k3'); if (k3) k3.innerHTML = '<span class="l">Diferença semanal média</span><span class="v">' + pct(dif.reduce(function (s, x) { return s + x; }, 0) / dif.length, 2) + '</span><span class="n">distância média entre os retornos das duas cotas</span>';
+        var c2 = mk('cp-rc', { title: { text: 'Correlação móvel de 26 semanas', textStyle: { fontSize: 13, color: css('--ink') } }, grid: { top: 36 }, xAxis: { type: 'category', data: ds.slice(1).map(dbr) }, yAxis: { type: 'value', min: -1, max: 1 },
+          tooltip: { valueFormatter: function (x) { return x == null ? '—' : x.toLocaleString('pt-BR', { maximumFractionDigits: 2 }); } }, series: [{ type: 'line', symbol: 'none', color: css('--accent'), areaStyle: { opacity: .12 }, data: rc }] });
+        [c1, c2].forEach(function (c) { if (c) c._cp = true; });
+      });
+    }
+    cpel.addEventListener('refresh', drawCPair);
+    drawCPair();
     function drawSc() {
       state.charts = state.charts.filter(function (c) { if (c._sc) { c.dispose(); return false; } return true; });
       var ym = state.corY || 'soma', mesma = [], dif = [];
@@ -941,7 +1032,7 @@
         yAxis: { type: 'log', axisLabel: { formatter: brlAxis } },
         series: [{ name: 'Mesma categoria', type: 'scatter', large: true, largeThreshold: 3000, symbolSize: 4, color: css('--c2'), itemStyle: { opacity: .45 }, data: mesma },
                  { name: 'Categorias diferentes', type: 'scatter', large: true, largeThreshold: 3000, symbolSize: 4, color: css('--c3'), itemStyle: { opacity: .45 }, data: dif }] });
-      if (c) c._sc = true;
+      if (c) { c._sc = true; c.on('click', function (p) { state.pairA = ids[p.value[2]]; state.pairB = ids[p.value[3]]; drawCPair(); cpel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }); }
     }
     app.querySelectorAll('[data-ysc]').forEach(function (b) { b.addEventListener('click', function () { state.corY = b.dataset.ysc; app.querySelectorAll('[data-ysc]').forEach(function (x) { x.setAttribute('aria-pressed', x.dataset.ysc === state.corY); }); drawSc(); }); });
     drawSc();
@@ -956,7 +1047,7 @@
     app.innerHTML = '<p class="muted">Carregando o termômetro…</p>';
     loadTerm().then(function (T) {
       var cat = state.termCat || 'Todas';
-      var L = T.linhas.filter(function (l) { return cat === 'Todas' || l.cat === cat; });
+      var L = T.linhas.filter(function (l) { return fById(idx, l.id) && (cat === 'Todas' || l.cat === cat); });
       var sortK = state.termSort || 'ac';
       L.sort(function (a, b) { return (b[sortK] == null ? -1 : b[sortK]) - (a[sortK] == null ? -1 : a[sortK]); });
       var nAc = T.linhas.filter(function (l) { return l.ac != null; }).length, nAt = T.linhas.filter(function (l) { return l.at != null; }).length;

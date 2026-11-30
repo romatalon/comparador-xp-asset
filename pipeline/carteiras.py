@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 import cda as cda_mod
+import espelhos
 import universo
 import precos
 
@@ -136,7 +137,7 @@ def retornos_ativos(g, meta, bench_m, cache_dir):
         f = cache_dir / f"m_{t}.parquet"
         if f.exists():
             return k, pd.read_parquet(f).iloc[:, 0]
-        s = precos.yahoo(t + ".SA", "2023-11-01")
+        s = precos.yahoo(t + ".SA", "2018-11-01")
         if s is None or s.empty:
             return k, None
         m = s.adj.resample("ME").last()
@@ -184,7 +185,7 @@ def main():
     bench = pd.read_parquet(raw / "bench.parquet").ffill()
     bench_m = bench.resample("ME").last().pct_change()
     bench_m.index = bench_m.index.to_period("M").to_timestamp("M")
-    ret = retornos_ativos(g, meta, bench_m, raw / "yahoo_m")
+    ret = retornos_ativos(g, meta, bench_m, raw / "yahoo_m2019")
 
     # cobertura: último mês com carteira para a maioria dos fundos (CDA tem defasagem e itens confidenciais)
     cobertura = lt[lt.cnpj.isin(fundos)].groupby("dt").cnpj.nunique()
@@ -200,7 +201,8 @@ def main():
 
     consol = {"meses": [pd.Timestamp(x).strftime("%Y-%m") for x in meses], "mes_ref": pd.Timestamp(mes_ref).strftime("%Y-%m"),
               "cobertura": [int(cobertura.get(x, 0)) for x in meses]}
-    tot_cat, alfa_rows, ativos_rs = [], [], []
+    alfa_rows = []
+    rs_fundo, alfa_rs_fundo = {}, {}
     wl_ref = {}
     sob_mes = {}
 
@@ -289,13 +291,14 @@ def main():
         # consolidados
         plv = plf.values
         rs = piv.mul(plv, axis=1)
-        tot_cat.append(rs.groupby(cats).sum())
-        ativos_rs.append(rs)
+        rs_fundo[fid] = rs
+        # alfa em R$ mês a mês (peso do mês anterior x PL do mês), para poder tirar a dupla contagem por mês
+        alfa_rs_fundo[fid] = alfa.mul(plv, axis=1)
         for k in alfa.index:
             v = a_ativo.get(k)
             if v is None or pd.isna(v):
                 continue
-            alfa_rows.append((f["cat"], cats.get(k), sub.get(k), k, v, float(np.nanmean(plv)) if len(plv) else 0))
+            alfa_rows.append((fid, f["cat"], cats.get(k), sub.get(k), k))
         # sobreposição no mês de referência
         # usa o mês mais recente (até 6 meses antes do mês de referência) em que as posições confidenciais
         # são menos de 10% da carteira; sem isso a parte visível seria renormalizada e distorceria a comparação
@@ -309,39 +312,74 @@ def main():
                 sob_mes[fid] = pd.Timestamp(mm).strftime("%Y-%m")
                 break
 
-    # visão consolidada da gestora (R$)
-    tc = pd.concat(tot_cat).groupby(level=0).sum().reindex(columns=meses).fillna(0)
-    consol["cat_rs"] = {c: lista(tc.loc[c], 0) for c in tc.index}
-    ar = pd.concat(ativos_rs).groupby(level=0).sum().reindex(columns=meses).fillna(0)
-    media = ar.mean(axis=1)
-    pres_all = (ar.abs() > 1).sum(axis=1)
-    topk = media.sort_values(ascending=False)
-    topk = topk[~meta.cat.reindex(topk.index).isin(["Caixa e outros", "Derivativos"]).values & ~topk.index.str.startswith("CONFID")].head(40)
-    consol["top_ativos"] = [{"nome": meta.nome.get(k, k), "cat": meta.cat.get(k), "rs_med": r4(media[k], 0), "meses": int(pres_all[k]),
-                             "rs": lista(ar.loc[k], 0)} for k in topk.index]
-    A = pd.DataFrame(alfa_rows, columns=["fcat", "cat", "sub", "key", "alfa", "pl"])
-    A["alfa_rs"] = A.alfa * A.pl
-    consol["alfa_fcat_acat"] = [{"fcat": a, "cat": b, "alfa_rs": r4(v, 0)} for (a, b), v in A.groupby(["fcat", "cat"]).alfa_rs.sum().items()]
-    consol["alfa_sub"] = [{"sub": s, "alfa_rs": r4(v, 0)} for s, v in A.groupby("sub").alfa_rs.sum().sort_values().items() if abs(v) > 1e5]
-    aa = A.groupby("key").alfa_rs.sum().sort_values()
-    consol["alfa_ativos_top"] = [{"nome": meta.nome.get(k, k), "cat": meta.cat.get(k), "alfa_rs": r4(v, 0)} for k, v in aa.tail(20)[::-1].items()]
-    consol["alfa_ativos_bot"] = [{"nome": meta.nome.get(k, k), "cat": meta.cat.get(k), "alfa_rs": r4(v, 0)} for k, v in aa.head(20).items()]
-    # retorno médio de cada categoria de ativo (todos os fundos) contra benchmarks
-    w_all = ar.shift(1, axis=1)
-    r_all = ret.reindex(index=ar.index, columns=meses)
-    cats_all = meta.cat.reindex(ar.index)
-    comp = {}
-    for c in cats_all.dropna().unique():
-        if c in SEM_ALFA:
-            continue
-        msk = (cats_all == c).values
-        num = (w_all[msk] * r_all[msk]).sum(min_count=1)
-        den = w_all[msk].where(r_all[msk].notna()).sum()
-        rc = num / den.replace(0, np.nan)
-        if rc.notna().sum() >= 6:
-            comp[c] = lista((1 + rc.fillna(0)).cumprod() - 1)
-    consol["cat_ret"] = comp
+    # ---------------- dupla contagem: fundos da casa que investem em outros fundos da casa
+    # (ex.: previdência que compra cota do fundo aberto). Posições diretas, sem look-through.
+    cot = g[g.key.str.startswith("FD:") & g.cnpj.isin(fundos)].copy()
+    cot["alvo"] = cot.key.str[3:]
+    cot = cot[cot.alvo.isin(fundos) & (cot.alvo != cot.cnpj) & (cot.vl > 0)]
+    cot["prev_dono"] = cot.cnpj.map(lambda c: bool(fundos[c].get("prev")))
+    dup = cot.groupby(["alvo", "dt"]).vl.sum().unstack().reindex(columns=meses).fillna(0)
+    pl_m = pl.unstack().reindex(columns=meses)
+    dup_share = (dup / pl_m.reindex(dup.index)).clip(upper=1).fillna(0)
+
+    def consolida(sel, dedup):
+        """Visão consolidada (R$) para um conjunto de fundos; dedup tira a parte do PL que é de outro fundo da casa."""
+        out = {}
+        tc, ars, arows = [], [], []
+        for fid in sel:
+            rs = rs_fundo[fid]
+            fator = 1 - dup_share.loc[fid].reindex(rs.columns).fillna(0).values if (dedup and fid in dup_share.index) else 1
+            rs = rs.mul(fator, axis=1)
+            cats_f = meta.cat.reindex(rs.index).fillna("Caixa e outros")
+            tc.append(rs.groupby(cats_f).sum())
+            ars.append(rs)
+            ar_f = alfa_rs_fundo[fid].mul(fator, axis=1).sum(axis=1, min_count=1)
+            arows.append(ar_f.rename("alfa_rs").to_frame().assign(fcat=fundos[fid]["cat"], cat=cats_f.reindex(ar_f.index).values,
+                                                                    sub=meta["sub"].reindex(ar_f.index).fillna("Outros").values))
+        tcx = pd.concat(tc).groupby(level=0).sum().reindex(columns=meses).fillna(0)
+        out["cat_rs"] = {c: lista(tcx.loc[c], 0) for c in tcx.index}
+        ar = pd.concat(ars).groupby(level=0).sum().reindex(columns=meses).fillna(0)
+        media = ar.mean(axis=1)
+        pres_all = (ar.abs() > 1).sum(axis=1)
+        topk = media.sort_values(ascending=False)
+        topk = topk[~meta.cat.reindex(topk.index).isin(["Caixa e outros", "Derivativos"]).values & ~topk.index.str.startswith("CONFID")].head(40)
+        out["top_ativos"] = [{"nome": meta.nome.get(k, k), "cat": meta.cat.get(k), "rs_med": r4(media[k], 0), "meses": int(pres_all[k]),
+                              "rs": lista(ar.loc[k], 0)} for k in topk.index]
+        A = pd.concat(arows).dropna(subset=["alfa_rs"])
+        A.index.name = "key"
+        A = A.reset_index()
+        out["alfa_fcat_acat"] = [{"fcat": a, "cat": b, "alfa_rs": r4(v, 0)} for (a, b), v in A.groupby(["fcat", "cat"]).alfa_rs.sum().items()]
+        out["alfa_sub"] = [{"sub": s_, "alfa_rs": r4(v, 0)} for s_, v in A.groupby("sub").alfa_rs.sum().sort_values().items() if abs(v) > 1e5]
+        aa = A.groupby("key").alfa_rs.sum().sort_values()
+        out["alfa_ativos_top"] = [{"nome": meta.nome.get(k, k), "cat": meta.cat.get(k), "alfa_rs": r4(v, 0)} for k, v in aa.tail(20)[::-1].items()]
+        out["alfa_ativos_bot"] = [{"nome": meta.nome.get(k, k), "cat": meta.cat.get(k), "alfa_rs": r4(v, 0)} for k, v in aa.head(20).items()]
+        w_all = ar.shift(1, axis=1)
+        r_all = ret.reindex(index=ar.index, columns=meses)
+        cats_all = meta.cat.reindex(ar.index)
+        comp = {}
+        for c in cats_all.dropna().unique():
+            if c in SEM_ALFA:
+                continue
+            msk = (cats_all == c).values
+            num = (w_all[msk] * r_all[msk]).sum(min_count=1)
+            den = w_all[msk].where(r_all[msk].notna()).sum()
+            rc = num / den.replace(0, np.nan)
+            if rc.notna().sum() >= 6:
+                comp[c] = lista((1 + rc.fillna(0)).cumprod() - 1)
+        out["cat_ret"] = comp
+        return out
+
+    todos = list(rs_fundo)
+    consol.update(consolida(todos, False))
+    consol["modos"] = {
+        "excluir": consolida([f for f in todos if not fundos[f].get("prev")], False),
+        "juntar": consolida(todos, True),
+    }
     consol["bench_ret"] = {b: lista((1 + bench_m[b].reindex(meses).fillna(0)).cumprod() - 1) for b in ["CDI", "IBOV", "IMAB", "IFIX", "SPX", "IPCA"] if b in bench_m}
+    # dupla contagem por categoria do fundo investido (para o app descontar do patrimônio agregado)
+    dcat = dup.groupby(dup.index.map(lambda i: fundos[i]["cat"])).sum()
+    consol["dup"] = {"cat": {c: lista(dcat.loc[c], 0) for c in dcat.index},
+                     "fundo": {i: r4(dup.loc[i].replace(0, np.nan).ffill().iloc[-1], 0) for i in dup.index if dup.loc[i].abs().sum() > 0}}
 
     # sobreposição
     ids = sorted(wl_ref, key=lambda i: -(fundos[i].get("pl") or 0))
@@ -351,6 +389,8 @@ def main():
     for i in range(len(ids)):
         ov[i] = np.minimum(M[:, [i]], M).sum(axis=0)
     consol["sobrep"] = {"ids": ids, "m": [[int(round(v * 1000)) for v in row] for row in ov], "mes": [sob_mes[i] for i in ids]}
+    # espelhos: previdência que replica um fundo aberto da casa (ver espelhos.py)
+    esp = consol["espelhos"] = espelhos.detectar(consol["sobrep"], fundos)
     # ativos em comum (para o detalhe de um par): guardamos os 25 maiores de cada fundo
     consol["sobrep_ativos"] = {i: [[meta.nome.get(k, k), r4(v, 4)] for k, v in wl_ref[i].sort_values(ascending=False).head(25).items()] for i in ids}
     consol["sobrep_chaves"] = {i: list(wl_ref[i].sort_values(ascending=False).head(25).index) for i in ids}
@@ -383,7 +423,7 @@ def main():
     consol["corr"] = {"ids": ordem, "m": [[None if pd.isna(v) else int(round(v * 100)) for v in row] for row in C.values], "semanas": int(len(R))}
 
     json.dump(consol, open(web / "carteiras.json", "w"), ensure_ascii=False, separators=(",", ":"))
-    print("ok", len(wl_ref), "fundos com sobreposição;", len(ordem), "na correlação; mês ref", consol["mes_ref"])
+    print("ok", len(wl_ref), "fundos com sobreposição;", len(ordem), "na correlação; mês ref", consol["mes_ref"], ";", len(esp), "espelhos")
 
 
 if __name__ == "__main__":
