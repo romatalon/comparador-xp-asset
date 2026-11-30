@@ -44,6 +44,8 @@ botão "Baixar CSV" (separador ponto e vírgula).
   (mapa, comparação de dois fundos, pares parecidos, grupos de fundos com a mesma carteira) e correlação (mapa
   agrupado, pares que andam juntos com carteiras diferentes, pares que se compensam). Filtro de fundos: escolha de 2 a
   60 fundos para somar as carteiras deles, ver quem tem cada ativo e restringir sobreposição e correlação a eles.
+  Os gráficos de composição e de maiores posições ao longo do tempo podem ser vistos como áreas/mapa de calor ou
+  como Ribbon (colunas por semestre ou trimestre, maior no topo, faixas ligando o mesmo item).
 - **Filtro de período** (barra no topo): vale para as linhas do tempo da visão geral e da receita, para as carteiras,
   para a sobreposição (fim de ano mais próximo do fim do período, ou o mês de referência) e para a correlação
   (semanas do período; a série de cotas começa em 2021). Retornos de 12/36 meses e taxas seguem nas janelas fixas.

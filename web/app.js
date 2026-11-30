@@ -955,20 +955,22 @@
         kpi('Patrimônio somado', brl(tot), 'em ' + mlabel(Ms[L - 1]) + ' (sem tirar dupla contagem)') +
         kpi('Ativos diferentes', num(Kc.ativos.filter(function (a) { return Math.abs(a.w[L - 1]) > 1; }).length), 'no fim do período, entre os maiores de cada fundo') +
         kpi('Período', esc(mlabel(Ms[0]) + ' a ' + mlabel(Ms[L - 1])), L + ' meses') + '</div>' +
-        '<div class="grid2"><section class="card"><div class="head"><div><h3>Onde o dinheiro está</h3><p>Valor por tipo de ativo, somando os fundos escolhidos (peso × patrimônio do fundo no mês).</p></div></div><div class="chart" id="cs-cat"></div></section>' +
+        '<div class="grid2"><section class="card"><div class="head"><div><h3>Onde o dinheiro está</h3><p>Valor por tipo de ativo, somando os fundos escolhidos (peso × patrimônio do fundo no mês).</p></div></div>' + tvRow('comp') + '<div class="chart" id="cs-cat"></div></section>' +
         '<section class="card"><div class="head"><div><h3>Como cada fundo está montado</h3><p>Peso de cada tipo de ativo na carteira mais recente do período.</p></div></div><div class="chart" id="cs-mix"></div></section></div>' +
-        '<section class="card"><div class="head"><div><h3>Maiores posições, mês a mês</h3><p id="cs-heat-sub">Valor somado nos fundos escolhidos.</p></div></div>' + cartCtrls() + '<div class="chart" id="cs-heat" style="height:640px"></div></section>' +
+        '<section class="card"><div class="head"><div><h3>Maiores posições, mês a mês</h3><p id="cs-heat-sub">Valor somado nos fundos escolhidos.</p></div></div>' + cartCtrls() + tvRow('pos') + '<div class="chart" id="cs-heat" style="height:640px"></div></section>' +
         '<section class="card"><div class="head"><div><h3>Quem tem cada ativo</h3><p>As 40 maiores posições em ' + mlabel(Ms[L - 1]) + ' e o peso em cada fundo escolhido.</p></div></div><div class="scroll" id="cs-tab"></div></section>' +
         '<p class="small muted">Os fundos guardam os ~200 ativos mais relevantes de cada carteira, então a soma pode ficar um pouco abaixo do total. Antes de 2021 o patrimônio mensal não está nos dados do app; usamos o primeiro patrimônio disponível.</p>';
       function draw() {
         state.charts = state.charts.filter(function (c) { if (c._cs) { c.dispose(); return false; } return true; });
         var g = cartGroups(Kc);
-        var c1 = mk('cs-cat', { xAxis: { type: 'category', data: Ms.map(mlabel), boundaryGap: false }, yAxis: { type: 'value', axisLabel: { formatter: brlAxis } }, tooltip: { valueFormatter: brl }, grid: { top: 56 },
+        document.getElementById('cs-cat').style.height = '';
+        var c1 = state.cartTvComp === 'ribbon' ? ribbonChart('cs-cat', Ms, g.comp.map(function (x) { return { name: x.nome, v: x.w, color: x.cor }; }), brl, 420) : mk('cs-cat', { xAxis: { type: 'category', data: Ms.map(mlabel), boundaryGap: false }, yAxis: { type: 'value', axisLabel: { formatter: brlAxis } }, tooltip: { valueFormatter: brl }, grid: { top: 56 },
           series: g.comp.map(function (x) { return { name: x.nome, type: 'line', stack: 'a', symbol: 'none', areaStyle: { opacity: .85 }, lineStyle: { width: 0 }, color: x.cor, data: x.w }; }) });
         var A = g.rows.slice(0, 30), hd = [], mx = 0, mn = 0;
         A.forEach(function (a, i) { a.w.forEach(function (x, j) { if (Math.abs(x) > 1) { hd.push([j, A.length - 1 - i, x]); mx = Math.max(mx, x); mn = Math.min(mn, x); } }); });
         document.getElementById('cs-heat').style.height = Math.max(260, A.length * 22 + 90) + 'px';
-        var c2 = mk('cs-heat', { tooltip: { trigger: 'item', formatter: function (p) { var a = A[A.length - 1 - p.value[1]]; return '<b>' + esc(an(a.nome)) + '</b><br>' + esc(a.cat || '') + (a.n > 1 ? '<br>' + a.n + ' ativos somados' : '') + '<br>' + mlabel(Ms[p.value[0]]) + ': ' + brl(p.value[2]); } }, grid: { top: 8, bottom: 60, left: 8, right: 8 },
+        if (state.cartTvPos === 'ribbon') document.getElementById('cs-heat-sub').textContent = 'As 12 maiores, em valor somado nos fundos escolhidos; cada coluna é um período, com o maior no topo.';
+        var c2 = state.cartTvPos === 'ribbon' ? ribbonChart('cs-heat', Ms, posItems(A), brl) : mk('cs-heat', { tooltip: { trigger: 'item', formatter: function (p) { var a = A[A.length - 1 - p.value[1]]; return '<b>' + esc(an(a.nome)) + '</b><br>' + esc(a.cat || '') + (a.n > 1 ? '<br>' + a.n + ' ativos somados' : '') + '<br>' + mlabel(Ms[p.value[0]]) + ': ' + brl(p.value[2]); } }, grid: { top: 8, bottom: 60, left: 8, right: 8 },
           xAxis: { type: 'category', data: Ms.map(mlabel) }, yAxis: { type: 'category', data: A.map(function (a) { return trunc(an(a.nome) + (a.n > 1 ? ' (' + a.n + ')' : ''), narrow() ? 16 : 34); }).reverse(), axisLabel: { fontSize: 10.5 } },
           visualMap: { min: mn < 0 ? -mx : 0, max: mx || 1, orient: 'horizontal', left: 'center', bottom: 0, itemHeight: 140, inRange: { color: mn < 0 ? heatColors() : seqColors() }, textStyle: { color: css('--muted') }, formatter: function (x) { return brl(x); } },
           series: [{ type: 'heatmap', data: hd, itemStyle: { borderColor: css('--card'), borderWidth: 1 } }] });
@@ -1008,27 +1010,40 @@
       kpi('Fundos com carteira', num(C.cobertura[ir]), 'no mês de referência') +
       kpi('Alfa somado', '<span class="' + tone(alfaTot) + '">' + brl(alfaTot) + '</span>', 'soma de peso × (retorno do ativo − benchmark do fundo) desde ' + mlabel(state.cart.meses[0]) + (perAll() ? '' : '; o alfa usa todo o histórico')) +
       kpi('Maior posição', esc(trunc(top[0] && an(top[0].nome), 28)), top[0] ? 'média de ' + brl(top[0].rs_med) + ' por mês' : '') + '</div>' +
-      '<div class="grid2"><section class="card"><div class="head"><div><h3>Onde o dinheiro está</h3><p>Valor de mercado por tipo de ativo, todos os fundos somados.</p></div></div><div class="chart" id="cc-cat"></div></section>' +
+      '<div class="grid2"><section class="card"><div class="head"><div><h3>Onde o dinheiro está</h3><p>Valor de mercado por tipo de ativo, todos os fundos somados.</p></div></div>' + tvRow('comp') + '<div class="chart" id="cc-cat"></div></section>' +
       '<section class="card"><div class="head"><div><h3>Retorno por tipo de ativo</h3><p>Retorno acumulado de cada tipo de ativo dentro das carteiras (média ponderada pelo peso) contra os índices.</p></div></div><div class="chart" id="cc-ret"></div></section></div>' +
-      '<section class="card"><div class="head"><div><h3>As 25 maiores posições, mês a mês</h3><p>Valor somado em todos os fundos. Cor mais forte, posição maior. Passe o mouse para ver o valor.</p></div></div><div class="chart tall" id="cc-heat" style="height:640px"></div></section>' +
+      '<section class="card"><div class="head"><div><h3>As 25 maiores posições, mês a mês</h3><p>Valor somado em todos os fundos. Cor mais forte, posição maior. Passe o mouse para ver o valor.</p></div></div>' + tvRow('pos') + '<div class="chart tall" id="cc-heat" style="height:640px"></div></section>' +
       '<div class="grid2"><section class="card"><div class="head"><div><h3>Alfa por tipo de ativo e categoria do fundo</h3><p>Quanto cada tipo de ativo somou ou tirou de resultado contra o benchmark de cada fundo, em reais.</p></div></div><div class="chart tall" id="cc-fa"></div></section>' +
       '<section class="card"><div class="head"><div><h3>Alfa por subcategoria</h3><p>Tipo de papel informado à CVM (debênture, LF, ação ordinária, FIDC, etc.).</p></div></div><div class="chart tall" id="cc-sub"></div></section></div>' +
       '<div class="grid2"><section class="card"><div class="head"><div><h3>Ativos que mais geraram alfa</h3><p>Em reais, somando todos os fundos.</p></div></div><div class="chart tall" id="cc-top"></div></section>' +
       '<section class="card"><div class="head"><div><h3>Ativos que mais tiraram</h3><p>Em reais, somando todos os fundos.</p></div></div><div class="chart tall" id="cc-bot"></div></section></div>' + cartNota();
     var cats = ACATS.filter(function (c) { return C.cat_rs[c]; });
-    mk('cc-cat', { xAxis: { type: 'category', data: M.map(mlabel), boundaryGap: false }, yAxis: { type: 'value', axisLabel: { formatter: brlAxis } }, tooltip: { valueFormatter: brl }, legend: { top: 0 }, grid: { top: 56 },
+    function drawCC() {
+    state.charts = state.charts.filter(function (c) { if (c._cc) { c.dispose(); return false; } return true; });
+    document.getElementById('cc-cat').style.height = '';
+    var k1 = state.cartTvComp === 'ribbon' ? ribbonChart('cc-cat', M, cats.map(function (c) { return { name: c, v: C.cat_rs[c], color: acatColor(c) }; }), brl, 420) : mk('cc-cat', { xAxis: { type: 'category', data: M.map(mlabel), boundaryGap: false }, yAxis: { type: 'value', axisLabel: { formatter: brlAxis } }, tooltip: { valueFormatter: brl }, legend: { top: 0 }, grid: { top: 56 },
       series: cats.map(function (c) { return { name: c, type: 'line', stack: 'a', symbol: 'none', areaStyle: { opacity: .85 }, lineStyle: { width: 0 }, color: acatColor(c), data: C.cat_rs[c] }; }),
       markLine: null });
+    if (k1) k1._cc = true;
+    }
+    drawCC();
     var rs = Object.keys(C.cat_ret).map(function (c) { return { name: c, type: 'line', symbol: 'none', color: acatColor(c), data: C.cat_ret[c] }; });
     var bc = { CDI: css('--cdi'), IBOV: css('--bench'), IMAB: css('--bench'), IFIX: css('--bench'), SPX: css('--bench'), IPCA: css('--bench') };
     Object.keys(C.bench_ret).forEach(function (b) { rs.push({ name: b, type: 'line', symbol: 'none', color: bc[b], lineStyle: { type: b === 'CDI' ? 'solid' : 'dashed', width: 1.5 }, data: C.bench_ret[b] }); });
     mk('cc-ret', { xAxis: { type: 'category', data: M.map(mlabel) }, yAxis: { type: 'value', axisLabel: { formatter: pctAxis(0) } }, tooltip: { valueFormatter: function (x) { return spct(x); } }, grid: { top: 56 }, series: rs });
     var hd = []; var mx = 0;
     top.forEach(function (a, i) { a.rs.forEach(function (x, j) { if (x) { hd.push([j, top.length - 1 - i, x]); mx = Math.max(mx, x); } }); });
-    mk('cc-heat', { tooltip: { trigger: 'item', formatter: function (p) { var a = top[top.length - 1 - p.value[1]]; return '<b>' + esc(a.nome) + '</b><br>' + esc(a.cat) + '<br>' + mlabel(M[p.value[0]]) + ': ' + brl(p.value[2]); } }, grid: { top: 8, bottom: 60, left: 8, right: 8 },
+    function drawCH() {
+    state.charts = state.charts.filter(function (c) { if (c._ch) { c.dispose(); return false; } return true; });
+    document.getElementById('cc-heat').style.height = '640px';
+    var k2 = state.cartTvPos === 'ribbon' ? ribbonChart('cc-heat', M, posItems(top.map(function (a) { return { nome: a.nome, w: a.rs }; })), brl) : mk('cc-heat', { tooltip: { trigger: 'item', formatter: function (p) { var a = top[top.length - 1 - p.value[1]]; return '<b>' + esc(a.nome) + '</b><br>' + esc(a.cat) + '<br>' + mlabel(M[p.value[0]]) + ': ' + brl(p.value[2]); } }, grid: { top: 8, bottom: 60, left: 8, right: 8 },
       xAxis: { type: 'category', data: M.map(mlabel), splitArea: { show: false } }, yAxis: { type: 'category', data: top.map(function (a) { return trunc(an(a.nome), narrow() ? 16 : 34); }).reverse(), axisLabel: { fontSize: 10.5 } },
       visualMap: { min: 0, max: mx, calculable: false, orient: 'horizontal', left: 'center', bottom: 0, itemHeight: 140, inRange: { color: seqColors() }, textStyle: { color: css('--muted') }, formatter: function (x) { return brl(x); } },
       series: [{ type: 'heatmap', data: hd, itemStyle: { borderColor: css('--card'), borderWidth: 1 } }] });
+    if (k2) k2._ch = true;
+    }
+    drawCH();
+    bindTv(function () { drawCC(); drawCH(); });
     var fcs = [], acs = [];
     C.alfa_fcat_acat.forEach(function (r) { if (fcs.indexOf(r.fcat) < 0) fcs.push(r.fcat); if (acs.indexOf(r.cat) < 0) acs.push(r.cat); });
     acs.sort(function (a, b) { return ACATS.indexOf(a) - ACATS.indexOf(b); });
@@ -1060,6 +1075,50 @@
   var GRUPOS = ['Públicos', 'Bancários', 'Crédito privado', 'Fundos', 'Renda variável', 'Exterior', 'Derivativos', 'Caixa e outros'];
   var LIMPAR = ['Caixa e outros', 'Derivativos', 'Compromissadas'];
   function semPrazo(n) { return an(n).replace(/\s+\d{4}-\d{2}(-\d{2})?\s*$/, '').trim(); }
+  // ribbon genérico: colunas por período, maior no topo, faixas ligando o mesmo item
+  function ribColor(i) { var p = palette(); return i < 9 ? p[i] : hexA(p[i % 9], 0.55); }
+  function posItems(rows) { return rows.slice(0, 12).map(function (a, i) { var nm = an(a.nome) + (a.n > 1 ? ' (' + a.n + ')' : ''); return { name: trunc(nm, 28), full: nm, v: a.w, color: ribColor(i) }; }); }
+  function tvRow(kind) { var c = kind === 'comp'; return chipRow(c ? 'data-tvc' : 'data-tvp', [['padrao', c ? 'Áreas' : 'Mapa de calor'], ['ribbon', 'Ribbon']], (c ? state.cartTvComp : state.cartTvPos) || 'padrao', 'Tipo de gráfico'); }
+  function bindTv(draw) {
+    app.querySelectorAll('[data-tvc],[data-tvp]').forEach(function (b) { b.addEventListener('click', function () {
+      if (b.dataset.tvc) state.cartTvComp = b.dataset.tvc; else state.cartTvPos = b.dataset.tvp;
+      app.querySelectorAll('[data-tvc]').forEach(function (x) { x.setAttribute('aria-pressed', x.dataset.tvc === (state.cartTvComp || 'padrao')); });
+      app.querySelectorAll('[data-tvp]').forEach(function (x) { x.setAttribute('aria-pressed', x.dataset.tvp === (state.cartTvPos || 'padrao')); });
+      draw();
+    }); });
+  }
+  function ribbonChart(id, M, items, fmt, h) {
+    var el = document.getElementById(id); if (!el) return null;
+    el.style.height = (h || 520) + 'px';
+    var n = M.length, step = n > 96 ? 12 : n > 36 ? 6 : 3, Q = [];
+    for (var i = n - 1; i >= 0; i -= step) Q.unshift(i);
+    var QX = Q.map(function (i) { return mlabel(M[i]); });
+    var lay = Q.map(function (qi) {
+      var order = items.map(function (x, k) { return { k: k, v: Math.max(0, x.v[qi] || 0) }; }).filter(function (o) { return o.v > 0; }).sort(function (a, b) { return a.v - b.v; });
+      var acc = 0, pos = {}, rank = {};
+      order.forEach(function (o) { pos[o.k] = [acc, acc + o.v]; acc += o.v; });
+      order.slice().reverse().forEach(function (o, r) { rank[o.k] = r + 1; });
+      return { pos: pos, rank: rank, tot: acc };
+    });
+    var maxT = Math.max.apply(null, lay.map(function (l) { return l.tot; }).concat([1e-9]));
+    var data = []; items.forEach(function (x, k) { Q.forEach(function (_, p) { if (lay[p].pos[k]) data.push([p, k]); }); });
+    return mk(id, { grid: { left: 8, right: 16, top: 56, bottom: 8 }, legend: { type: 'scroll', top: 0, data: items.map(function (x) { return { name: x.name, itemStyle: { color: x.color } }; }) },
+      tooltip: { trigger: 'item', formatter: function (p) { var k = p.value[1], q = p.value[0], x = items[k]; return '<b>' + esc(x.full || x.name) + '</b><br>' + QX[q] + ': ' + fmt(x.v[Q[q]]) + ' · ' + lay[q].rank[k] + 'º maior'; } },
+      xAxis: { type: 'category', data: QX }, yAxis: { type: 'value', max: maxT, axisLabel: { formatter: function (v) { return fmt(v); } } },
+      series: items.map(function (x, k) {
+        return { name: x.name, type: 'custom', color: x.color, data: data.filter(function (d) { return d[1] === k; }),
+          renderItem: function (params, api) {
+            var p = api.value(0), kk = api.value(1), pr = lay[p].pos[kk];
+            var c = api.coord([p, pr[1]]), c0 = api.coord([p, pr[0]]), bw = api.size([1, 0])[0] * 0.45;
+            var kids = [{ type: 'rect', shape: { x: c[0] - bw / 2, y: c[1], width: bw, height: Math.max(0.5, c0[1] - c[1]) }, style: { fill: x.color } }];
+            if (p + 1 < Q.length && lay[p + 1].pos[kk]) {
+              var nx = lay[p + 1].pos[kk], n1 = api.coord([p + 1, nx[1]]), n0 = api.coord([p + 1, nx[0]]);
+              kids.push({ type: 'polygon', shape: { points: [[c[0] + bw / 2, c[1]], [n1[0] - bw / 2, n1[1]], [n0[0] - bw / 2, n0[1]], [c0[0] + bw / 2, c0[1]]], smooth: 0.25 }, style: { fill: x.color, opacity: 0.35 } });
+            }
+            return { type: 'group', children: kids };
+          } };
+      }) });
+  }
   function cartCtrls() {
     if (!state.cartAgr) state.cartAgr = 'ativo';
     return '<div class="controls">' + chipRow('data-agr', [['ativo', 'Ativo a ativo'], ['titulo', 'Mesmo título, prazos somados'], ['tipo', 'Tipo de ativo'], ['grupo', 'Público, bancário, privado…']], state.cartAgr, 'Agrupar') + '</div>' +
@@ -1071,6 +1130,7 @@
     var c1 = document.getElementById('cx-conf'), c2 = document.getElementById('cx-limpa');
     if (c1) c1.addEventListener('change', function () { state.cartHideConf = c1.checked; draw(); });
     if (c2) c2.addEventListener('change', function () { state.cartLimpa = c2.checked; draw(); });
+    bindTv(draw);
   }
   function cartGroups(K) {
     var L = K.meses.length, mode = state.cartAgr || 'ativo';
@@ -1128,9 +1188,9 @@
         kpi('Retorno explicado', spct(K.contrib_total), 'soma de peso × retorno dos ativos') +
         kpi('Ativos com preço', pct(K.cobertura_preco, 0), 'do peso médio teve retorno calculável') + '</div>' +
         '<p class="small"><a href="#fundo-' + f.id + '">Ver retorno, taxas e receita deste fundo →</a></p>' +
-        '<div class="grid2"><section class="card"><div class="head"><div><h3>Composição por tipo de ativo</h3><p>Peso de cada tipo no patrimônio, mês a mês.</p></div></div><div class="chart" id="cf-cat"></div></section>' +
+        '<div class="grid2"><section class="card"><div class="head"><div><h3>Composição por tipo de ativo</h3><p>Peso de cada tipo no patrimônio, mês a mês.</p></div></div>' + tvRow('comp') + '<div class="chart" id="cf-cat"></div></section>' +
         '<section class="card"><div class="head"><div><h3>Retorno por tipo de ativo contra o benchmark</h3><p>Acumulado desde ' + mlabel(M[0]) + '. Linha tracejada: ' + esc(f.bench_nome || f.bench) + '.</p></div></div><div class="chart" id="cf-ret"></div></section></div>' +
-        '<section class="card"><div class="head"><div><h3>Ativo a ativo, mês a mês</h3><p id="cf-heat-sub">Peso das 30 posições mais relevantes. Vazio quer dizer que o ativo não estava na carteira.</p></div></div>' + cartCtrls() + '<div class="chart" id="cf-heat" style="height:720px"></div></section>' +
+        '<section class="card"><div class="head"><div><h3>Ativo a ativo, mês a mês</h3><p id="cf-heat-sub">Peso das 30 posições mais relevantes. Vazio quer dizer que o ativo não estava na carteira.</p></div></div>' + cartCtrls() + tvRow('pos') + '<div class="chart" id="cf-heat" style="height:720px"></div></section>' +
         '<div class="grid2"><section class="card"><div class="head"><div><h3>O que passa mais tempo no fundo</h3><p>Cada ponto é um ativo: meses na carteira contra o peso médio ponderado pelo tempo.</p></div></div><div class="chart" id="cf-perm"></div></section>' +
         '<section class="card"><div class="head"><div><h3>Alfa por tipo de ativo</h3><p>Pontos percentuais contra o benchmark, somados em todo o histórico do fundo.</p></div></div><div class="chart short" id="cf-acat"></div><h3>Alfa por subcategoria</h3><div class="chart short" id="cf-asub"></div></section></div>' +
         '<div class="grid2"><section class="card"><div class="head"><div><h3>Ativos que mais ajudaram</h3></div></div><div class="chart" id="cf-top"></div></section>' +
@@ -1143,13 +1203,15 @@
       mk('cf-ret', { xAxis: { type: 'category', data: M.map(mlabel) }, yAxis: { type: 'value', axisLabel: { formatter: pctAxis(0) } }, tooltip: { valueFormatter: function (x) { return spct(x); } }, grid: { top: 56 }, series: rs });
       function drawCF() {
         state.charts = state.charts.filter(function (c) { if (c._cf) { c.dispose(); return false; } return true; });
-        var g = cartGroups(K), cc = mk('cf-cat', { xAxis: { type: 'category', data: M.map(mlabel), boundaryGap: false }, yAxis: { type: 'value', axisLabel: { formatter: pctAxis(0) } }, tooltip: { valueFormatter: function (x) { return pct(x); } }, grid: { top: 56 },
+        var g = cartGroups(K); document.getElementById('cf-cat').style.height = '';
+        var cc = state.cartTvComp === 'ribbon' ? ribbonChart('cf-cat', M, g.comp.map(function (x) { return { name: x.nome, v: x.w, color: x.cor }; }), function (x) { return pct(x, 0); }, 420) : mk('cf-cat', { xAxis: { type: 'category', data: M.map(mlabel), boundaryGap: false }, yAxis: { type: 'value', axisLabel: { formatter: pctAxis(0) } }, tooltip: { valueFormatter: function (x) { return pct(x); } }, grid: { top: 56 },
           series: g.comp.map(function (x) { return { name: x.nome, type: 'line', stack: 'a', symbol: 'none', areaStyle: { opacity: .85 }, lineStyle: { width: 0 }, color: x.cor, data: x.w }; }) });
         var A = g.rows.slice(0, 30), hd = [], mx = 0, mn = 0;
         A.forEach(function (a, i) { a.w.forEach(function (x, j) { if (Math.abs(x) > 1e-5) { hd.push([j, A.length - 1 - i, x]); mx = Math.max(mx, x); mn = Math.min(mn, x); } }); });
         document.getElementById('cf-heat').style.height = Math.max(260, A.length * 22 + 90) + 'px';
         document.getElementById('cf-heat-sub').textContent = (state.cartAgr === 'ativo' ? 'Peso das ' + A.length + ' posições mais relevantes' : 'Peso de ' + A.length + ' grupos') + '. Vazio quer dizer que não estava na carteira.';
-        var hc = mk('cf-heat', { tooltip: { trigger: 'item', formatter: function (p) { var a = A[A.length - 1 - p.value[1]]; return '<b>' + esc(an(a.nome)) + '</b><br>' + esc(a.cat || '') + (a.sub ? ' · ' + esc(a.sub) : '') + (a.n > 1 ? '<br>' + a.n + ' ativos somados' : '') + '<br>' + mlabel(M[p.value[0]]) + ': ' + pct(p.value[2], 2) + ' do patrimônio'; } }, grid: { top: 8, bottom: 60, left: 8, right: 8 },
+        if (state.cartTvPos === 'ribbon') document.getElementById('cf-heat-sub').textContent = 'As 12 maiores posições em peso no patrimônio; cada coluna é um período, com o maior no topo.';
+        var hc = state.cartTvPos === 'ribbon' ? ribbonChart('cf-heat', M, posItems(A), function (x) { return pct(x, 1); }) : mk('cf-heat', { tooltip: { trigger: 'item', formatter: function (p) { var a = A[A.length - 1 - p.value[1]]; return '<b>' + esc(an(a.nome)) + '</b><br>' + esc(a.cat || '') + (a.sub ? ' · ' + esc(a.sub) : '') + (a.n > 1 ? '<br>' + a.n + ' ativos somados' : '') + '<br>' + mlabel(M[p.value[0]]) + ': ' + pct(p.value[2], 2) + ' do patrimônio'; } }, grid: { top: 8, bottom: 60, left: 8, right: 8 },
           xAxis: { type: 'category', data: M.map(mlabel) }, yAxis: { type: 'category', data: A.map(function (a) { return trunc(an(a.nome) + (a.n > 1 ? ' (' + a.n + ')' : ''), narrow() ? 16 : 34); }).reverse(), axisLabel: { fontSize: 10.5 } },
           visualMap: { min: mn < 0 ? -mx : 0, max: mx || 0.01, orient: 'horizontal', left: 'center', bottom: 0, itemHeight: 140, inRange: { color: mn < 0 ? heatColors() : seqColors() }, textStyle: { color: css('--muted') }, formatter: function (x) { return pct(x, 0); } },
           series: [{ type: 'heatmap', data: hd, itemStyle: { borderColor: css('--card'), borderWidth: 1 } }] });
